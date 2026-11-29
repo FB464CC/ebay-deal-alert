@@ -36,3 +36,14 @@ def test_missing_rating_fails_open():
 def test_age_helper():
     assert fast._account_age_days(3_218_549_074 - 414_000, NEWEST, 500) == 1
     assert fast._account_age_days(1, NEWEST, 10) is None
+
+
+def test_stale_listing_from_new_seller_is_flagged():
+    # 11-29 fake Zegna polos: 0 reviews, listing id ~3,524 min behind the feed.
+    assert fast._stale_new_seller_note(NEW, 3524).startswith("SCAM RISK")
+    assert "~2 days" in fast._stale_new_seller_note(NEW, 3524)
+    # a new seller's fresh listing, and an established seller's old one, stay plain
+    assert fast._stale_new_seller_note(NEW, 0) is None
+    assert fast._stale_new_seller_note(NEW, None) is None
+    assert fast._stale_new_seller_note({"feedback_count": 30.0}, 11386) is None
+    assert fast._stale_new_seller_note({}, 3524) is None

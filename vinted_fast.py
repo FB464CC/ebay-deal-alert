@@ -1648,6 +1648,25 @@ def _fresh_account_reason(stats, user_id, newest_id, rows_seen, price, category)
     )
 
 
+# 11-29: ~17 fake Zegnas at $7 (titles in four languages, copied from EU
+# Vinted) from 0-review accounts made minutes apart. Three alerted. Every one
+# had a listing id ~2.4 days older than the feed frontier yet first appeared in
+# newest-first today. Of 97 alerts 11-13..11-29, 5 were a day+ stale and 3 of
+# those were this wave. Owner rule: a 0-review seller alone never blocks, so
+# this is a loud note, not a block.
+VINTED_SCAM_STALE_MINUTES = 1440
+
+
+def _stale_new_seller_note(stats, age_m):
+    """Warning when a 0-review seller's listing surfaces a day+ after it was made."""
+    if stats.get("feedback_count") != 0 or age_m is None or age_m < VINTED_SCAM_STALE_MINUTES:
+        return None
+    return (
+        f"SCAM RISK: 0-review seller and the listing was made ~{age_m / 1440:.0f} days "
+        "ago but only now appeared (11-29 fake-Zegna pattern); may never ship"
+    )
+
+
 # Audit 11-23 (wave 3): scam rings flood one watch brand at one exact price
 # from one-listing accounts ($120 Hamiltons x33 from 11-20 22:46, five of them
 # alerted on 11-21; $75 x66). Honest people price one watch. The third
@@ -3897,15 +3916,21 @@ class VintedFastLane:
             engine.telegram_mirror(
                 title, message, headers.get("Click"), image_url, silent=silent_mirror,
             )
-        try:
-            requests.post(
-                f"https://ntfy.sh/{engine.NTFY_TOPIC}",
-                data=message.encode("utf-8"),
-                headers=headers,
-                timeout=5,
-            ).raise_for_status()
-        except requests.exceptions.RequestException as exc:
-            logger.warning("vinted-fast ntfy post failed: %s", exc)
+        # 11-16: a FAST ping died on one ntfy 429 with no second try (the full
+        # alert path already retries).
+        for attempt in range(2):
+            try:
+                requests.post(
+                    f"https://ntfy.sh/{engine.NTFY_TOPIC}",
+                    data=message.encode("utf-8"),
+                    headers=headers,
+                    timeout=5,
+                ).raise_for_status()
+                break
+            except requests.exceptions.RequestException as exc:
+                logger.warning("vinted-fast ntfy post failed: %s", exc)
+                if attempt == 0:
+                    time.sleep(1)
 
     def _poll_feedback(self, state):
         feedback_topic = f"{engine.NTFY_TOPIC}-fb"
@@ -4763,6 +4788,9 @@ class VintedFastLane:
                     f"({stats['feedback_count']:g} reviews)"
                     if stats["feedback_count"] else "new, 0 reviews"
                 )
+                result["vinted_seller_note"] = _stale_new_seller_note(
+                    stats, getattr(self, "_listed_age_m", {}).get(item_id)
+                ) or result["vinted_seller_note"]
             seller_reason = _seller_trust_reason(
                 stats, strict=category in VINTED_STRICT_SELLER_CATEGORIES
             )

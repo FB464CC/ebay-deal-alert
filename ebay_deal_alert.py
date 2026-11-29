@@ -10564,7 +10564,8 @@ def send_alert(result, *, feedback_item_id=None):
             listing.get("size"),
             f"~${float(all_in):.0f} all-in" if _finite_number(all_in) else None,
             # The seller flag sat 6 lines down the body, past the iOS cut.
-            "NEW SELLER" if str(result.get("vinted_seller_note") or "").startswith("new")
+            "SCAM RISK" if str(result.get("vinted_seller_note") or "").startswith("SCAM")
+            else "NEW SELLER" if str(result.get("vinted_seller_note") or "").startswith("new")
             else "LOW-RATED" if str(result.get("vinted_seller_note") or "").startswith("LOW")
             else None,
         )))
