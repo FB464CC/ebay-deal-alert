@@ -2296,6 +2296,13 @@ VINTED_PRICE_TABLE = {
     ("peter millar", "quarter-zip"): (35, 145),
     ("peter millar", "vest"): (50, 245),
     ("peter millar", "cashmere"): (45, 395),
+    # Owner 11-29: "you value them too high". No row, so the AI said $75 and
+    # seven $5-19 sweaters/hoodies alerted. eBay used sold, men's, 11-29
+    # (audit/resale_check_pm_sweaters_2026_11_29.md): sweater n=239 median $30,
+    # crewneck n=126 $31, sweatshirt n=166 $40. Hoodies ran $59 (n=198) but on
+    # college-team pieces the bot blocks, so they share the sweatshirt row.
+    ("peter millar", "sweatshirt"): (40, 160),
+    ("peter millar", "sweater"): (30, 195),
     ("zegna", "shirt"): (35, 500),
     ("kiton", "shirt"): (75, 950),
     ("brioni", "shirt"): (60, 850),
@@ -2344,6 +2351,8 @@ _PRICE_TABLE_PIECES = (
     ("polo", r"\bpolo"),
     ("shirt", r"\bshirt|button[\s-]*(?:down|up)"),
     ("cashmere", r"cashmere"),
+    # Only read for a brand with a sweatshirt row (_price_table_row).
+    ("sweatshirt", r"sweat[\s-]*shirt|hood(?:ie|y|ed)"),
     ("sweater", r"sweater|cardigan|\bknit|crew[\s-]*neck|v[\s-]*neck|jumper|pullover|turtleneck"),
 )
 _PRICE_TABLE_SKIP = re.compile(
@@ -2386,10 +2395,15 @@ def _price_table_row(result, summary=""):
     # still fall through to its fabric (cashmere) or knit (sweater) row.
     title = _PRICE_TABLE_NOT_A_POLO.sub(" ", str(listing.get("title") or ""))
     source = _PRICE_TABLE_NOT_A_POLO.sub(" ", text)
-    if any(re.search(pattern, title, re.I) for _piece, pattern in _PRICE_TABLE_PIECES):
+    # A sweatshirt word must not change how a brand without that row is read.
+    pieces = [
+        (piece, pattern) for piece, pattern in _PRICE_TABLE_PIECES
+        if piece != "sweatshirt" or (brand, piece) in VINTED_PRICE_TABLE
+    ]
+    if any(re.search(pattern, title, re.I) for _piece, pattern in pieces):
         source = title
     garment_missed = False
-    for piece, pattern in _PRICE_TABLE_PIECES:
+    for piece, pattern in pieces:
         if not re.search(pattern, source, re.I):
             continue
         garment = piece in {"vest", "quarter-zip", "polo", "shirt"}
