@@ -23,6 +23,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -1328,7 +1329,7 @@ def _fake_hat_reason(title, price, title_sellers, seller_key):
 
 # Owner 11-14: towel warmer for Kenzie, "new or nice used". Owner 11-16: a
 # ~$50-new warmer listed at $50 alerted ("not a steal obv"). Steals only:
-# all-in (list + 5% + $0.70 + ship, + 6% tax) at most half the typical new
+# all-in (list + 5% + $0.70 + ship, + 8% tax) at most half the typical new
 # price. ponytail: rough Amazon/Walmart new prices, refresh if they move.
 _GIFT_GOOD_CONDITION = re.compile(r"^(new|very good)", re.IGNORECASE)
 _GIFT_NEW_PRICES = (
@@ -1667,6 +1668,30 @@ def _stale_new_seller_note(stats, age_m):
     )
 
 
+# Owner 11-29: same wave, log-only until the shadow lines prove it. Flip to
+# True to hold these instead of alerting.
+VINTED_SCAM_GATE_ENFORCE = False
+VINTED_SCAM_GATE_FRACTION = 0.15
+VINTED_SCAM_GATE_REASON = "scam gate: 0-review seller, stale listing, price under 15% of resale"
+
+
+def _scam_gate_holds(reviews, age_m, result):
+    """0 reviews, a day+ stale, and all-in under 15% of the bot's conservative
+    resale (the mean of the two looks, as the steal bar uses). The 11-29 polo,
+    $8.37 against $75/$40 looks, is 14.6% of that mean (21% of the lower look)."""
+    if reviews != 0 or age_m is None or age_m < VINTED_SCAM_STALE_MINUTES:
+        return False
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    resale = engine._sane_ai_price(result.get("vinted_conservative_resale_value"))
+    if resale is None:
+        looks = [v for v in (
+            engine._sane_ai_price(result.get(key))
+            for key in ("estimated_resale_value", "vinted_strong_estimated_resale_value")
+        ) if v is not None]
+        resale = sum(looks) / len(looks) if looks else None
+    return paid is not None and resale is not None and paid < resale * VINTED_SCAM_GATE_FRACTION
+
+
 # Audit 11-23 (wave 3): scam rings flood one watch brand at one exact price
 # from one-listing accounts ($120 Hamiltons x33 from 11-20 22:46, five of them
 # alerted on 11-21; $75 x66). Honest people price one watch. The third
@@ -1873,6 +1898,10 @@ def _load_state(path):
         result["feedback_cursor"] = state["feedback_cursor"]
     if isinstance(state.get("feedback_seen"), list):
         result["feedback_seen"] = [s for s in state["feedback_seen"] if isinstance(s, str)]
+    if isinstance(state.get("alerts_today"), dict):
+        result["alerts_today"] = state["alerts_today"]
+    if isinstance(state.get("heartbeat_sent"), str):
+        result["heartbeat_sent"] = state["heartbeat_sent"]
     return result
 
 
@@ -2946,6 +2975,7 @@ class VintedFastLane:
         self._last_feedback_poll = None
         self._feedback_thread = None
         self._state_lock = threading.Lock()
+        self._state = None
         self._last_brand_poll = None
         self._peek_ctx = None
         self._pending_block = None
@@ -3519,6 +3549,9 @@ class VintedFastLane:
         sanity = self._while_peeking(sanity_future.result)
         if sanity["is_part_or_accessory"] or not sanity["is_complete_item"]:
             return False
+        if self._scam_gate(result, view):
+            result["vinted_scam_hold"] = True
+            return False
         title = str(listing.get("title") or "")
         brand = result.get("vinted_brand") or "Vinted"
         size = listing.get("size")
@@ -3631,7 +3664,7 @@ class VintedFastLane:
         details = " · ".join(
             str(part) for part in (listing.get("size"), listing.get("condition")) if part
         )
-        # Shipping cost already carries the buyer fee; the owner's all-in adds 6% tax.
+        # Shipping cost already carries the buyer fee; the owner's all-in adds 8% tax.
         all_in = (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)
         message = (
             f"${price:g} (~${all_in:.0f} all-in) {title}\n{details}\n"
@@ -3718,6 +3751,73 @@ class VintedFastLane:
             "kind": kind,
             "in_feed": False, "misses": 0,
         })
+        self._count_alert(kind)
+
+    def _scam_gate(self, result, view=None):
+        """True only when VINTED_SCAM_GATE_ENFORCE says to hold the item;
+        otherwise a match is logged and the alert goes out as before."""
+        view = view or result
+        listing = result.get("listing") or {}
+        reviews = result.get("vinted_seller_reviews", listing.get("seller_feedback_count"))
+        age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
+        if not _scam_gate_holds(reviews, age_m, view):
+            return False
+        if VINTED_SCAM_GATE_ENFORCE:
+            return True
+        logger.info(
+            "vinted-fast scam-gate shadow: would hold $%.2f %s | %s",
+            float(view.get("item_price") or 0), listing.get("title"),
+            listing.get("itemWebUrl") or "",
+        )
+        return False
+
+    def _count_alert(self, kind, now=None):
+        """Per-day push counts for the 9 PM heartbeat, kept in the lane state
+        so the chained runs add up (the jsonl log has no FAST pings)."""
+        key = {"verified": "full", "instant": "fast", "offer": "offer", "message": "offer"}.get(kind)
+        if key is None or self._state is None:
+            return
+        try:
+            now = now or datetime.now(ZoneInfo(engine.OWNER_TIMEZONE))
+            day = now.date().isoformat()
+            with self._state_lock:
+                counts = self._state.get("alerts_today")
+                if not isinstance(counts, dict) or counts.get("day") != day:
+                    counts = self._state["alerts_today"] = {"day": day}
+                counts[key] = counts.get(key, 0) + 1
+                counts["last"] = now.strftime("%I:%M %p").lstrip("0")
+        except Exception as exc:  # counting must never cost an alert
+            logger.warning("vinted-fast alert count failed: %s", exc)
+
+    def _maybe_heartbeat(self, state, now=None):
+        """Owner 11-29: one quiet notice a day after 9 PM ET, so silence means
+        no steals rather than a dead bot."""
+        try:
+            now = now or datetime.now(ZoneInfo(engine.OWNER_TIMEZONE))
+            day = now.date().isoformat()
+            if now.hour < 21 or state.get("heartbeat_sent") == day:
+                return
+            with self._state_lock:
+                state["heartbeat_sent"] = day
+                counts = dict(state.get("alerts_today") or {})
+                if not self.dry_run:
+                    # Mark it on disk now so a restart can't resend, without
+                    # saving feed cursors past items still in the pipeline.
+                    durable = _load_state(self.state_path)
+                    durable["heartbeat_sent"] = day
+                    _save_state(self.state_path, durable)
+            if counts.get("day") != day:
+                counts = {}
+            full, offer, fast = (int(counts.get(k, 0)) for k in ("full", "offer", "fast"))
+            total = full + offer + fast
+            body = (
+                f"Last at {counts.get('last')} ET" if total
+                else "No alerts today. Bot is running."
+            ) + f"\nFull alerts {full} · offer alerts {offer} · FAST pings {fast}"
+            self._ntfy(f"Steals: {total} alerts today", body, "3", "calendar",
+                       silent_mirror=True)
+        except Exception as exc:
+            logger.warning("vinted-fast heartbeat failed: %s", exc)
 
     def _update_alert_watch(self, items):
         """Log how long an alerted listing lasted, using brand-feed polls that
@@ -4051,6 +4151,8 @@ class VintedFastLane:
         reason=None,
         verdict="REJECTED",
     ):
+        if result.pop("vinted_scam_hold", False):
+            reason, verdict = VINTED_SCAM_GATE_REASON, "REJECTED"
         if reason:
             result["verdict"] = verdict
             result["reason"] = reason
@@ -4783,6 +4885,7 @@ class VintedFastLane:
             if status in {401, 403, 429}:
                 raise VintedRequestBlocked(status)
             if "feedback_count" in stats:
+                result["vinted_seller_reviews"] = stats["feedback_count"]
                 result["vinted_seller_note"] = (
                     f"{stats.get('feedback_reputation', 0.0) * 5:.1f}/5 "
                     f"({stats['feedback_count']:g} reviews)"
@@ -5008,6 +5111,11 @@ class VintedFastLane:
                 + (sanity.get("reason") or "part/accessory or incomplete item"),
             )
             return
+        if self._scam_gate(result):
+            self._finish(
+                conn, result, item_id, fingerprint, total_price, VINTED_SCAM_GATE_REASON
+            )
+            return
         result["listing_age_note"] = "\n".join(filter(None, (
             _age_note(getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))),
             _ship_note(listing),
@@ -5034,7 +5142,7 @@ class VintedFastLane:
         if not self.searches:
             logger.warning("vinted-fast has no enabled Vinted searches")
             return {"requests": 0, "new_items": 0, "backoffs": 0}
-        state = _load_state(self.state_path)
+        state = self._state = _load_state(self.state_path)
         lane_conn = engine.init_db(self.seen_db_path)
         main_conn = _main_seen_connection(
             self.main_seen_db_path, self.seen_db_path
@@ -5082,6 +5190,7 @@ class VintedFastLane:
                     self._backoff(deadline)
                     continue
                 self._maybe_poll_feedback(state)
+                self._maybe_heartbeat(state)
                 kind, search = self.schedule[index % len(self.schedule)]
                 index += 1
                 if kind == "brands" and self._brand_paused():

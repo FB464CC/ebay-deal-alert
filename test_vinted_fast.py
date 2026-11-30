@@ -1257,7 +1257,7 @@ def test_peter_millar_ten_dollar_list_at_35_resale_alerts_after_second_look(
     strong.assert_called_once()
     send.assert_called_once()
     assert row["delivered"] is True
-    assert round(row["vinted_expected_paid"], 2) == 10.6
+    assert round(row["vinted_expected_paid"], 2) == 10.8
     assert row["deal_rating"] == "Great Deal"
 
 
@@ -1277,11 +1277,11 @@ def test_peter_millar_twenty_dollar_list_at_35_resale_does_not_alert(tmp_path):
         strong_result=_passing_strong_result(35),
     )
     send.assert_not_called()
-    assert round(row["vinted_expected_paid"], 2) == 21.2
+    assert round(row["vinted_expected_paid"], 2) == 21.6
     # 11-10 price table: a used PM polo sells for ~$30, so any AI guess is cut
-    # to it and $21 can't be a Great Deal; since 11-17 no AI call is spent.
-    # Crown Crafted polo row is $35 since owner 11-18; $21 still can't be Great.
-    assert row["reason"].startswith("price table: ~$21 all-in is over half the $35")
+    # to it and $22 can't be a Great Deal; since 11-17 no AI call is spent.
+    # Crown Crafted polo row is $35 since owner 11-18; $22 still can't be Great.
+    assert row["reason"].startswith("price table: ~$22 all-in is over half the $35")
 
 
 def test_peter_millar_crown_crafted_cashmere_quarter_zip_alerts(tmp_path):
@@ -1405,10 +1405,10 @@ def test_instant_alert_only_for_luxury_apparel_at_giveaway_price(tmp_path, monke
             assert headers["Priority"] == "5"
             assert headers["Title"].startswith("FAST ")
             assert " M: " in headers["Title"]  # size survives iOS body truncation
-            # The owner's all-in includes 6% tax, not just list + fee + shipping.
+            # The owner's all-in includes 8% tax, not just list + fee + shipping.
             body = post.call_args.kwargs["data"]
             body = body.decode("utf-8") if isinstance(body, bytes) else body
-            all_in = (price + fast.engine.get_shipping_cost(_listing)) * 1.06
+            all_in = (price + fast.engine.get_shipping_cost(_listing)) * 1.08
             assert f"(~${all_in:.0f} all-in)" in body, (title, body)
 
 
@@ -1871,8 +1871,8 @@ def test_moth_balls_are_not_a_garment_ping():
 def test_offer_view_prices_a_25_dollar_sweater_at_15():
     view = fast._offer_view({"item_price": 25.0, "estimated_resale_value": 60.0})
     assert view["item_price"] == 15.0
-    # (15 + 0.75 + 0.70 + 4.99) * 1.06
-    assert round(view["price"], 2) == 21.67
+    # (15 + 0.75 + 0.70 + 3.99) * 1.08
+    assert round(view["price"], 2) == 22.08
     assert view["vinted_expected_paid"] == view["price"]
     assert view["deal_rating"] == "Great Deal"
     # Never below Vinted's 40%-off floor.
@@ -2609,12 +2609,12 @@ def test_real_listing_shipping_replaces_the_499_assumption():
     fast._set_listing_shipping(listing, 3.49)
     assert engine.get_shipping_cost(listing) == 4.84
 
-    # The offer price uses it too: (12 + 0.60 + 0.70 + 0.00) * 1.06
+    # The offer price uses it too: (12 + 0.60 + 0.70 + 0.00) * 1.08
     fast._set_listing_shipping(listing, 0)
     view = fast._offer_view(
         {"item_price": 20.0, "estimated_resale_value": 45.0, "listing": listing}
     )
-    assert round(view["price"], 2) == 14.10
+    assert round(view["price"], 2) == 14.36
 
 
 @pytest.mark.parametrize(
@@ -3618,9 +3618,9 @@ def test_vinted_apparel_alert_starts_with_required_strict_summary(monkeypatch):
     lines = message.splitlines()
     assert lines[0] == (
         "STEAL: Peter Millar Crown Crafted Cashmere Quarter Zip - "
-        "~$19.08 all-in vs ~$110 resale (88% off)"
+        "~$19.44 all-in vs ~$110 resale (88% off)"
     )
-    assert lines[1] == "Buy now at list, ~$19.08 all-in. An offer risks losing it."
+    assert lines[1] == "Buy now at list, ~$19.44 all-in. An offer risks losing it."
     assert "condition: excellent | size on tag: L" in message
     assert "premium: Crown Crafted cashmere tag is visible" in message
 
@@ -3883,7 +3883,7 @@ def test_fake_hat_ring_odd_cents_and_cross_seller_title():
 def test_gift_towel_warmer_needs_half_off_new_all_in():
     r = fast._gift_reason
     # Owner 11-16: a ~$50-new warmer listed at $50 alerted. Steal = all-in
-    # (list + 5% + $0.70 + ship, + 6% tax) at most half the new price.
+    # (list + 5% + $0.70 + ship, + 8% tax) at most half the new price.
     assert "steal" in r("SereneLife Towel Warmer", "", "New with tags", 50, 0)
     assert "steal" in r("Keenray Towel Warmer", "", "Very good", 55, 0)
     assert "steal" in r("Towel Warmer Bucket", "Kdti", "New with tags", 25, 0)
@@ -3918,13 +3918,13 @@ def test_gift_alert_counts_the_buyer_fee_once(tmp_path, monkeypatch):
     conn.close()
     assert post.called, result.get("reason")
     body = post.call_args.kwargs["data"].decode("utf-8")
-    assert "(~$49 all-in)" in body  # (43 + 2.85 fee) * 1.06 = 48.60
+    assert "(~$50 all-in)" in body  # (43 + 2.85 fee) * 1.08 = 49.52
 
 
 def test_gift_alert_free_ship_warmer_counts_fee_once(tmp_path):
     # The listing's shipping cost already carries the 5% + $0.70 fee; the gift
     # check added it again (live 11-17: "$25 ... ~$31 all-in", real $28.57).
-    # $21 free-ship generic warmer: (21*1.05 + 0.70) * 1.06 = $24.12 <= $25.
+    # $21 free-ship generic warmer: (21*1.05 + 0.70) * 1.08 = $24.57 <= $25.
     lane = _lane(tmp_path)
     conn = engine.init_db(tmp_path / "gift.db")
     listing = {
@@ -3941,7 +3941,7 @@ def test_gift_alert_free_ship_warmer_counts_fee_once(tmp_path):
         lane._gift_alert(conn, {"user": {"id": 5}}, listing, result, "fp", 22.75)
     conn.close()
     assert result.get("verdict") == "ALERTED", result.get("reason")
-    assert "~$24 all-in" in ntfy.call_args.args[1]
+    assert "~$25 all-in" in ntfy.call_args.args[1]
 
 
 

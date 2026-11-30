@@ -2712,9 +2712,9 @@ def fetch_gap_report():
 # ---------------------------------------------------------------------------
 
 # Flat sales-tax estimate applied to total landed cost - per explicit user
-# instruction, 6% (SC's base state rate) is close enough; not trying to
+# instruction, 8% (owner 11-29 receipt: $21 item, $1.68 tax); not trying to
 # model per-state/local rates for a single-buyer bot.
-SALES_TAX_RATE = 0.06
+SALES_TAX_RATE = 0.08
 
 # How many real completed sales it takes before a sold-comp median is
 # trusted over a hedged AI price guess. 5 is deliberately conservative:
@@ -5712,7 +5712,7 @@ def score_listing(listing, gap_report, shipping_cost=0.0, category=None):
     price_value = (listing.get("price") or {}).get("value", 0)
     # Total landed cost (item + shipping + estimated sales tax), not just
     # item price - a $7 shirt with $10 shipping and tax on top is a ~$18
-    # item, not a $7 one. Flat 6% (SC's base state rate) - per explicit
+    # item, not a $7 one. Flat 8% (owner 11-29 receipt) - per explicit
     # user instruction, close enough as an estimate.
     price = (float(0 if price_value is None else price_value) + shipping_cost) * (1 + SALES_TAX_RATE)
     flags = []
@@ -10279,7 +10279,7 @@ def send_alert(result, *, feedback_item_id=None):
     # flags/market-context/sold-comps-link don't need to live in the body
     # (they're still in the alerts_log.jsonl record for the mobile app).
     if item_price is not None and shipping_cost is not None:
-        # price now bakes in the 6% tax estimate on top of item+shipping,
+        # price now bakes in the 8% tax estimate on top of item+shipping,
         # so the two no longer sum to it - spell that out instead of
         # showing a total that looks like a math error.
         price_line = (

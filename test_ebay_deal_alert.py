@@ -527,7 +527,7 @@ class EbayOfficialGolfLaneRequests(unittest.TestCase):
         self.assertTrue(listing["is_pickup_only"])
         self.assertTrue(result["shipping_cost_known"])
         self.assertEqual(result["shipping_cost"], 0.0)
-        self.assertAlmostEqual(result["price"], 106.0)
+        self.assertAlmostEqual(result["price"], 108.0)
 
         shippable = {
             **pickup_only,
@@ -545,7 +545,7 @@ class EbayOfficialGolfLaneRequests(unittest.TestCase):
         self.assertFalse(listing["is_pickup_only"])
         self.assertTrue(result["shipping_cost_known"])
         self.assertEqual(result["shipping_cost"], 25.0)
-        self.assertAlmostEqual(result["price"], 132.5)
+        self.assertAlmostEqual(result["price"], 135.0)
 
 
 class FunnelAuditConfiguration(unittest.TestCase):
@@ -1418,7 +1418,7 @@ class GolfStealLaneObservers(unittest.TestCase):
         return {
             "itemId": item_id,
             "title": "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            "price": {"value": str(landed / 1.06), "currency": "USD"},
+            "price": {"value": str(landed / 1.08), "currency": "USD"},
             "shippingOptions": [
                 {"shippingCost": {"value": "0.00", "currency": "USD"}}
             ],
@@ -1471,7 +1471,7 @@ class GolfStealLaneObservers(unittest.TestCase):
             "category": "golf-equipment",
             "profile": "fast",
             "price": 300.0,
-            "item_price": 300 / 1.06,
+            "item_price": 300 / 1.08,
             "shipping_cost": 0.0,
             "shipping_cost_known": True,
             "golf_ai_checked": True,
@@ -1488,7 +1488,7 @@ class GolfStealLaneObservers(unittest.TestCase):
 
         target = m.annotate_golf_best_offer_target(result)
 
-        self.assertEqual(target, 259.43)
+        self.assertEqual(target, 254.62)
         self.assertEqual(result["golf_best_offer_steal_line"], 275.0)
         self.assertEqual(result["price"], 300.0)
         self.assertNotIn("golf_delivery_path", result)
@@ -1509,7 +1509,7 @@ class GolfStealLaneObservers(unittest.TestCase):
             m.send_alert(result)
 
         self.assertIn(
-            "Best Offer: an offer of $259.43 (=55% line) would make this a steal",
+            "Best Offer: an offer of $254.62 (=55% line) would make this a steal",
             captured["message"],
         )
 
@@ -1846,7 +1846,7 @@ class GolfEquipmentGate(unittest.TestCase):
         result = {}
         item_plus_shipping = m._refresh_result_shipping(result, listing, 170.0)
         self.assertAlmostEqual(item_plus_shipping, 208.05)
-        self.assertAlmostEqual(result["price"], 220.533)
+        self.assertAlmostEqual(result["price"], 224.694)
         self.assertEqual(result["shipping_cost"], 38.05)
         self.assertIs(result["shipping_cost_known"], True)
 
@@ -11194,7 +11194,8 @@ class RunIntegration(unittest.TestCase):
             "platform": "facebook",
             "itemId": "fb-golf-1",
             "title": "Titleist Mens Right Hand Golf Club Set Bag 5 Irons Putter",
-            "price": 150,
+            # 8% tax: $147 lands $158.76, 50.4% under $320 ($150 now misses Great Deal).
+            "price": 147,
             "itemWebUrl": "https://www.facebook.com/marketplace/item/fb-golf-1/",
             "imageUrl": "https://example.test/golf.jpg",
             "description": "Local pickup in Columbia, SC",
@@ -11329,7 +11330,7 @@ class RunIntegration(unittest.TestCase):
                 )
 
     def test_golf_set_over_cap_after_tax_skips_ai(self):
-        # $329.90 + $65 ship = $394.90 untaxed but $418.59 with 6% tax.
+        # $329.90 + $65 ship = $394.90 untaxed but $426.49 with 8% tax.
         saved_search = {
             "query": "complete golf iron set -junior -youth -kids -ladies -womens",
             "category": "golf-equipment",
@@ -11465,8 +11466,8 @@ class RunIntegration(unittest.TestCase):
         records = {row["item_id"]: row for row in self._alert_log_records()}
         self.assertEqual(set(records), set(ai_by_id))
         self.assertTrue(all(row["disposition_code"] == "DELIVERED" for row in records.values()))
-        self.assertAlmostEqual(records["shopgoodwill:277179272"]["price"], 35.4994)
-        self.assertAlmostEqual(records["shopgoodwill:277097903"]["price"], 20.6594)
+        self.assertAlmostEqual(records["shopgoodwill:277179272"]["price"], 36.1692)
+        self.assertAlmostEqual(records["shopgoodwill:277097903"]["price"], 21.0492)
         self.assertTrue(all(row["price_confidence"] == "low" for row in records.values()))
 
     def test_real_nike_iron_set_delivers_end_to_end_once_rh_is_confirmed(self):
@@ -11522,9 +11523,9 @@ class RunIntegration(unittest.TestCase):
         )
         record = self._alert_log_records()[0]
         self.assertEqual(record["disposition_code"], "DELIVERED")
-        self.assertAlmostEqual(record["price"], 35.4994)
+        self.assertAlmostEqual(record["price"], 36.1692)
         self.assertEqual(record["estimated_resale_value"], 85.0)
-        self.assertEqual(record["discount_pct"], 58)
+        self.assertEqual(record["discount_pct"], 57)
 
     def test_wilson_staff_is_mainstream_but_plain_wilson_budget_lines_are_not(self):
         brands = m.get_category_profile("golf-equipment")["full_set_mainstream_brands"]
@@ -12785,7 +12786,8 @@ class RunIntegration(unittest.TestCase):
         rogue = self._auction_item(
             "v1|237080223566|0",
             "Callaway Rogue Irons 5-P A Stiff Flex Steel Right Handed Excellent Condition",
-            132.5,
+            # Was the real $132.50; at 8% tax that projects to a Good Deal.
+            130.0,
             26.235,
             bid_count=7,
         )
@@ -12897,7 +12899,7 @@ class RunIntegration(unittest.TestCase):
         steal = self._ebay_item(
             "v1|catalog-p790-330|0",
             "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            275 / 1.06,
+            254.62,  # 275 landed at 8% tax, cents rounded down to stay on the line
         )
         self._serve(self._catalog_golf_search(), [steal])
         m.run()
@@ -12908,7 +12910,7 @@ class RunIntegration(unittest.TestCase):
         over = self._ebay_item(
             "v1|catalog-p790-420|0",
             "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            420 / 1.06,
+            420 / 1.08,
         )
         self._serve(self._catalog_golf_search(), [over])
         m.run()
@@ -12921,7 +12923,7 @@ class RunIntegration(unittest.TestCase):
         dropped = self._ebay_item(
             item_id,
             "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            270 / 1.06,
+            270 / 1.08,
         )
         self._serve(self._catalog_golf_search(), [dropped])
 
@@ -12931,7 +12933,7 @@ class RunIntegration(unittest.TestCase):
                 conn,
                 item_id,
                 m.listing_fingerprint(dropped),
-                300 / 1.06,
+                300 / 1.08,
             )
         finally:
             conn.close()
@@ -12967,7 +12969,7 @@ class RunIntegration(unittest.TestCase):
         dropped = self._ebay_item(
             item_id,
             "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            288 / 1.06,
+            288 / 1.08,
         )
         self._serve(self._catalog_golf_search(), [dropped])
         conn = m.init_db()
@@ -12976,7 +12978,7 @@ class RunIntegration(unittest.TestCase):
                 conn,
                 item_id,
                 m.listing_fingerprint(dropped),
-                320 / 1.06,
+                320 / 1.08,
             )
         finally:
             conn.close()
@@ -13009,7 +13011,7 @@ class RunIntegration(unittest.TestCase):
         item = self._ebay_item(
             "v1|catalog-amp-mid|0",
             "Cobra AMP Iron Set 5-PW 6pc Right Handed",
-            221 / 1.06,
+            221 / 1.08,
         )
         self._serve(self._catalog_golf_search("golf-cobra", 400), [item])
         m.run()
@@ -13020,7 +13022,7 @@ class RunIntegration(unittest.TestCase):
         expensive = self._ebay_item(
             "v1|catalog-g425-390|0",
             "Ping G425 Iron Set 4-PW 7pc Right Handed",
-            390 / 1.06,
+            390 / 1.08,
         )
         unmatched = self._ebay_item(
             "v1|catalog-unmatched|0",
@@ -13043,7 +13045,7 @@ class RunIntegration(unittest.TestCase):
             self._ebay_item(
                 "v1|catalog-order-p790|0",
                 "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-                330 / 1.06,
+                330 / 1.08,
             ),
             self._ebay_item(
                 "v1|catalog-order-unmatched|0",
@@ -13053,7 +13055,7 @@ class RunIntegration(unittest.TestCase):
             self._ebay_item(
                 "v1|catalog-order-g430|0",
                 "Ping G430 Iron Set 4-PW 7pc Right Handed",
-                350 / 1.06,
+                350 / 1.08,
             ),
         ]
         self.ai_result = self._catalog_golf_ai("Ping", "G430", 2023, resale=750)
@@ -13065,7 +13067,7 @@ class RunIntegration(unittest.TestCase):
         item = self._ebay_item(
             "v1|catalog-strong-veto|0",
             "TaylorMade P790 Iron Set 4-PW 7pc Right Handed",
-            270 / 1.06,
+            270 / 1.08,
         )
         cheap_result = self._catalog_golf_ai("TaylorMade", "P790", 2017)
         self._wire_strong_golf(

@@ -58,7 +58,7 @@ def test_failed_ai_check_is_not_retried_every_poll(tmp_path, monkeypatch):
 
 def test_max_bid_stays_inside_taxed_cap():
     ceiling = lane.max_bid(250, 8)
-    assert ceiling == 86
+    assert ceiling == 84
     assert (ceiling + 8) * (1 + lane.engine.SALES_TAX_RATE) <= 100
     assert (ceiling + 1 + 8) * (1 + lane.engine.SALES_TAX_RATE) > 100
 

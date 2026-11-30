@@ -35,8 +35,8 @@ def test_matches_only_her_houses_size_and_garments():
 
 def test_cap_is_all_in_and_condition_must_be_gift_ready():
     r = fast._her_gift_reason
-    assert r("Very good", 60, 5) is None  # (63.70 + 5) * 1.06 = $72.82
-    assert "over the $100 cap" in r("New with tags", 95, 0)  # $106.48
+    assert r("Very good", 60, 5) is None  # (63.70 + 5) * 1.08 = $74.20
+    assert "over the $100 cap" in r("New with tags", 95, 0)  # $108.49
     assert "not gift-ready" in r("Good", 20, 0)
 
 
