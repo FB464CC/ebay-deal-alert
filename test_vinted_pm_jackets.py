@@ -28,3 +28,9 @@ def test_suffolk_fixed_others_only_capped():
     assert resale("Peter Millar Quilted Jacket", 85) == 70
     assert resale("Peter Millar Quilted Jacket", 50) == 50
     assert resale("Peter Millar jacket", 85) == 60
+
+
+def test_body_spray_is_beauty_not_clothing():
+    # 11-27: a $6 Tom Ford body spray alerted from the clothing feed
+    assert fast._VINTED_BEAUTY.search("Tom Ford- All over body spray")
+    assert not fast._VINTED_BEAUTY.search("Tom Ford suede jacket")

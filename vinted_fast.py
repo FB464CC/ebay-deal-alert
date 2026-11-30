@@ -324,6 +324,8 @@ _VINTED_BEAUTY = re.compile(
     r"|neroli\s+portofino|lip(?:stick|\s+colou?r|\s+balm)?"
     r"|makeup|mascara|foundation|concealer|bronzer|serum|moisturi[sz]er"
     r"|shower\s+gel|body\s+wash|soap|candle|press[\s-]?on\s+nails"
+    # Audit 11-30: a $6 "Tom Ford- All over body spray" alerted from the clothing feed.
+    r"|body\s+(?:spray|mist|lotion)|deodorant|after\s?shave"
     # Live audit 10-26: empty shoe boxes, gift/garment bags, envelopes.
     r"|(?:shoe|garment|gift|paper|shopping|dust)\s+(?:bags?|box(?:es)?)|envelopes?"
     r"|empty\s+(?:\w+\s+){0,2}box(?:es)?|hangers?)\b",
