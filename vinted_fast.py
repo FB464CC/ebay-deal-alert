@@ -2308,6 +2308,13 @@ VINTED_PRICE_TABLE = {
     # college-team pieces the bot blocks, so they share the sweatshirt row.
     ("peter millar", "sweatshirt"): (40, 160),
     ("peter millar", "sweater"): (30, 195),
+    # Owner 11-30 "pull ebay prices": eBay used sold, men's, 11-30 (audit/
+    # resale_check_pm_jackets_2026_11_30.md): Suffolk n=145 median $100,
+    # other quilted n=123 $70, puffer/down n=46 $70, other jackets n=179 $60.
+    # Suffolk is fixed at $100 (raised too); the rest only cap the AI.
+    ("peter millar", "suffolk"): (100, 395),
+    ("peter millar", "quilted"): (70, 275),
+    ("peter millar", "jacket"): (60, 225),
     ("zegna", "shirt"): (35, 500),
     ("kiton", "shirt"): (75, 950),
     ("brioni", "shirt"): (60, 850),
@@ -2366,6 +2373,9 @@ _PRICE_TABLE_SKIP = re.compile(
 )
 _PRICE_TABLE_NOT_A_POLO = re.compile(r"polo\s+(?:by\s+)?ralph\s+lauren|ralph\s+lauren\s+polo", re.I)
 VINTED_PRICE_TABLE_CATEGORIES = frozenset({"other", "knitwear", "golf"})
+_PM_JACKET = re.compile(r"\b(?:jackets?|coats?|puffers?|parkas?|windbreakers?|anoraks?)\b", re.I)
+_PM_NOT_JACKET = re.compile(r"\b(?:vests?|gilets?|blazers?|sport\s*coats?|suits?|tuxedos?)\b", re.I)
+_PM_QUILTED = re.compile(r"quilt|puffer|\bdown\b|goose", re.I)
 
 
 def _price_table_brand(text):
@@ -2389,7 +2399,12 @@ def _price_table_row(result, summary=""):
         if re.search(r"golden\s*fleece", text, re.I):
             return None
         return VINTED_PRICE_TABLE.get((brand, "suit"))
-    if _PRICE_TABLE_SKIP.search(str(listing.get("title") or "")):
+    title = str(listing.get("title") or "")
+    if brand == "peter millar" and _PM_JACKET.search(title) and not _PM_NOT_JACKET.search(title):
+        piece = "suffolk" if re.search(r"suffolk", title, re.I) else (
+            "quilted" if _PM_QUILTED.search(title) else "jacket")
+        return VINTED_PRICE_TABLE[(brand, piece)]
+    if _PRICE_TABLE_SKIP.search(title):
         return None
     if not brand:
         return None
@@ -2485,9 +2500,12 @@ def _cap_to_price_table(result, key, summary="", index=0):
         result["vinted_price_table"] = True
     if row is not None and result.get(key) is not None and result[key] > row[index]:
         result[key] = float(row[index])
+    title = str((result.get("listing") or {}).get("title") or "")
+    # Owner 11-30: Suffolk resale is fixed at the eBay median, up as well as down.
+    if row is not None and index == 0 and result.get(key) is not None and row == VINTED_PRICE_TABLE[("peter millar", "suffolk")]:
+        result[key] = float(row[0])
     # Owner 11-17: "yes, $12 gamecock PM polo" (M best, L fine); he values one
     # at $40+ used. The one place the table raises an AI number.
-    title = str((result.get("listing") or {}).get("title") or "")
     if (
         index == 0
         and result.get(key) is not None
@@ -2764,7 +2782,7 @@ def _merge_ai_result(result, ai_result, category):
         ai_result.get("estimated_resale_value")
     )
     result["price_confidence"] = ai_result.get("price_confidence")
-    if category in VINTED_PRICE_TABLE_CATEGORIES or category == "tailoring":
+    if category in VINTED_PRICE_TABLE_CATEGORIES or category in {"tailoring", "outerwear"}:
         _cap_to_price_table(result, "estimated_resale_value", summary)
         _cap_to_price_table(result, "estimated_retail_price", summary, index=1)
     if category == "watches" and result["estimated_resale_value"] is not None:
