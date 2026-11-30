@@ -33,6 +33,17 @@ def test_matches_only_her_houses_size_and_garments():
         assert match(_item()) is None
 
 
+def test_blazers_and_tailoring_never_match():
+    # Owner 11-29: a blazer alerted; coats and knits only.
+    match = fast._her_gift_search
+    for title in ("Brunello Cucinelli wool blazer", "Loro Piana cashmere blazer jacket",
+                  "Brunello Cucinelli suit jacket", "Loro Piana sport coat"):
+        assert match(_item(title=title)) is None, title
+    for title in ("Brunello Cucinelli down puffer jacket", "Loro Piana cashmere coat",
+                  "Brunello Cucinelli cashmere cardigan", "Brunello Cucinelli quilted vest"):
+        assert match(_item(title=title)) is not None, title
+
+
 def test_cap_is_all_in_and_condition_must_be_gift_ready():
     r = fast._her_gift_reason
     assert r("Very good", 60, 5) is None  # (63.70 + 5) * 1.08 = $74.20

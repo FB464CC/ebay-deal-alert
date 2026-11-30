@@ -1364,11 +1364,16 @@ HER_GIFT = dict(engine._CONFIG.get("VINTED_HER_GIFT") or {})
 HER_GIFT_SEARCH_ID = "vinted-gift-her"
 _HER_SIZE = re.compile(r"^\s*S\s*/\s*US\s*4\b", re.IGNORECASE)
 _HER_GARMENT = re.compile(
-    r"\b(?:coats?|jackets?|puffers?|parkas?|vests?|gilets?|blazers?|sweaters?"
+    r"\b(?:coats?|jackets?|puffers?|parkas?|vests?|gilets?|sweaters?"
     r"|cardigans?|pullovers?|jumpers?|turtlenecks?|knit(?:wear)?|hoodies?)\b",
     re.IGNORECASE,
 )
-_HER_NOT = re.compile(r"\b(?:dress(?:es)?|skirts?|leggings|kids?|girls?|baby)\b", re.IGNORECASE)
+# Owner 11-29: a blazer alerted; coats and knits only, so tailoring is out.
+_HER_NOT = re.compile(
+    r"\b(?:dress(?:es)?|skirts?|leggings|kids?|girls?|baby|blazers?|suits?"
+    r"|sports?\s*coats?|tuxedos?|tailored\s+jackets?)\b",
+    re.IGNORECASE,
+)
 
 
 def _her_gift_search(item):
