@@ -2369,6 +2369,17 @@ VINTED_PRICE_TABLE = {
     ("peter millar", "quilted"): (70, 275),
     ("peter millar", "jacket"): (60, 225),
     ("zegna", "shirt"): (35, 500),
+    # 12-01 eBay used sold (audit/resale_check_2026_12_01.md): knit/wool Zegna
+    # polos use the sweater rows (n=106 median $67; cotton n=110 median $36). Cucinelli polo n=120 $90. Allen Edmonds shoes
+    # n=216-237 $56-60 (AI $120), Common Projects Achilles n=231 $140 (AI
+    # $200-250), Hermes tie n=184 $75 (AI $120), Peter Millar hat n=96 $16.
+    # No cotton ("zegna", "polo") row: $36 would block the 11-20 $15 polo the
+    # owner bought and asked to alert (test_vinted_floor); his call pending.
+    ("brunello cucinelli", "polo"): (90, 695),
+    ("allen edmonds", "shoes"): (60, 425),
+    ("common projects", "shoes"): (140, 425),
+    ("hermes", "tie"): (75, 230),
+    ("peter millar", "hat"): (16, 40),
     ("kiton", "shirt"): (75, 950),
     ("brioni", "shirt"): (60, 850),
     ("brunello cucinelli", "shirt"): (90, 750),
@@ -2407,6 +2418,8 @@ _PRICE_TABLE_BRANDS = (
     ("kiton", r"\bkiton"), ("brioni", r"\bbrioni"), ("zegna", r"\bzegna"),
     ("canali", r"\bcanali"), ("isaia", r"\bisaia"),
     ("tom ford", r"tom\s*ford"), ("brooks brothers", r"brooks\s*bro"),
+    ("allen edmonds", r"allen\s*edmonds?"), ("common projects", r"common\s*projects?"),
+    ("hermes", r"herm[eè]s"),
 )
 # First match that has a table row wins, so "polo shirt" is a polo and a Loro
 # Piana cashmere quarter-zip falls through to cashmere.
@@ -2426,7 +2439,7 @@ _PRICE_TABLE_SKIP = re.compile(
     r"sneakers?|loafers?|boots?|belts?|ties?|scarf|scarves|bags?|wallets?)\b", re.I,
 )
 _PRICE_TABLE_NOT_A_POLO = re.compile(r"polo\s+(?:by\s+)?ralph\s+lauren|ralph\s+lauren\s+polo", re.I)
-VINTED_PRICE_TABLE_CATEGORIES = frozenset({"other", "knitwear", "golf"})
+VINTED_PRICE_TABLE_CATEGORIES = frozenset({"other", "knitwear", "golf", "footwear", "neckwear"})
 _PM_JACKET = re.compile(r"\b(?:jackets?|coats?|puffers?|parkas?|windbreakers?|anoraks?)\b", re.I)
 _PM_NOT_JACKET = re.compile(r"\b(?:vests?|gilets?|blazers?|sport\s*coats?|suits?|tuxedos?)\b", re.I)
 _PM_NOT_POLO_SHIRT = re.compile(
@@ -2434,6 +2447,8 @@ _PM_NOT_POLO_SHIRT = re.compile(
     r"\bt[\s-]*shirt|\btee\b|sweat|over\s*shirt|shacket", re.I,
 )
 _PM_QUILTED = re.compile(r"quilt|puffer|\bdown\b|goose", re.I)
+_SHOE_ROW_SKIP = re.compile(r"\b(?:boots?|belts?|bags?|wallets?|socks?|trees?|laces?|horn)\b", re.I)
+_KNIT_POLO = re.compile(r"\b(?:wool|cashmere|silk|knit(?:ted)?|merino|sweater|lana|maglia)\b", re.I)
 
 
 def _price_table_brand(text):
@@ -2462,6 +2477,19 @@ def _price_table_row(result, summary=""):
         piece = "suffolk" if re.search(r"suffolk", title, re.I) else (
             "quilted" if _PM_QUILTED.search(title) else "jacket")
         return VINTED_PRICE_TABLE[(brand, piece)]
+    # 12-01 eBay sold rows: these houses' titles often name no piece
+    # ("Allen Edmonds leather Troy"), so the brand decides; boots and leather
+    # goods keep no row.
+    if brand in {"allen edmonds", "common projects"} and not _SHOE_ROW_SKIP.search(title):
+        return VINTED_PRICE_TABLE[(brand, "shoes")]
+    if brand == "hermes" and re.search(r"\b(?:neck)?ties?\b", title, re.I):
+        return VINTED_PRICE_TABLE[(brand, "tie")]
+    if brand == "peter millar" and _HAT.search(title):
+        return VINTED_PRICE_TABLE[(brand, "hat")]
+    # Knit/wool Zegna polos sell like sweaters ($67), not cotton polos ($36).
+    if brand == "zegna" and re.search(r"\bpolo", title, re.I) and _KNIT_POLO.search(f"{title} {summary or ''}"):
+        knit = "cashmere" if re.search(r"cashmere", f"{title} {summary or ''}", re.I) else "sweater"
+        return VINTED_PRICE_TABLE[(brand, knit)]
     if _PRICE_TABLE_SKIP.search(title):
         return None
     if not brand:
