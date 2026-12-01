@@ -4,7 +4,17 @@ from unittest import mock
 import ebay_deal_alert as engine
 import vinted_fast as fast
 
+import pytest
+
 PROVEN = {"_http_status": 200, "feedback_count": 20, "feedback_reputation": 1.0, "item_count": 30}
+
+
+@pytest.fixture(autouse=True)
+def _lane_on():
+    # Owner 12-01 turned the lane off in config.json; these tests cover its logic.
+    with mock.patch.dict(fast.HER_GIFT, {"enabled": True, "max_price": 100,
+                                         "brands": ["brunello cucinelli", "loro piana"]}):
+        yield
 
 
 def _item(title="Brunello Cucinelli UK 8 black corduroy puffer coat", size="S / US 4-6",
