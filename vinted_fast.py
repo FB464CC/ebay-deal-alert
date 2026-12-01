@@ -2362,7 +2362,8 @@ _PRICE_TABLE_BRANDS = (
 _PRICE_TABLE_PIECES = (
     ("vest", r"\bvest|\bgilet"),
     ("quarter-zip", r"quarter|1/4|half[\s-]*zip|1/2[\s-]*zip"),
-    ("polo", r"\bpolo"),
+    # Owner 11-30: a "golf shirt" valued at $60 skipped the $30 polo row.
+    ("polo", r"\bpolo|golf[\s-]*shirt|summer\s*comfort"),
     ("shirt", r"\bshirt|button[\s-]*(?:down|up)"),
     ("cashmere", r"cashmere"),
     # Only read for a brand with a sweatshirt row (_price_table_row).
