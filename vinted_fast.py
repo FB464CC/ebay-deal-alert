@@ -2373,8 +2373,10 @@ VINTED_PRICE_TABLE = {
     # polos use the sweater rows (n=106 median $67; cotton n=110 median $36). Cucinelli polo n=120 $90. Allen Edmonds shoes
     # n=216-237 $56-60 (AI $120), Common Projects Achilles n=231 $140 (AI
     # $200-250), Hermes tie n=184 $75 (AI $120), Peter Millar hat n=96 $16.
-    # No cotton ("zegna", "polo") row: $36 would block the 11-20 $15 polo the
-    # owner bought and asked to alert (test_vinted_floor); his call pending.
+    # Cotton Zegna polo at the eBay p75 ($50), not the $36 median: owner 12-01
+    # "whatever you think is best". Cuts the AI's $75-120 while the 11-20 $15
+    # polo he bought still alerts (first look 55->50, second 35, mean 42.5).
+    ("zegna", "polo"): (50, 395),
     ("brunello cucinelli", "polo"): (90, 695),
     ("allen edmonds", "shoes"): (60, 425),
     ("common projects", "shoes"): (140, 425),

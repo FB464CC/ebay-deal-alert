@@ -13,8 +13,8 @@ def test_ebay_sold_rows_1201():
     assert row("Hermes Hermes red and yellow silk tie")[0] == 75
     assert row("Peter Millar Hat")[0] == 16
     assert row("Brunello Cucinelli Grey Long Sleeve Polo Shirt")[0] == 90
-    # Cotton Zegna polos keep the AI number until the owner decides ($36 sold median).
-    assert row("Polo Ermenegildo Zegna") is None
+    # Cotton Zegna polo capped at the eBay p75 $50 (median $36; AI said $75-120).
+    assert row("Polo Ermenegildo Zegna")[0] == 50
 
 
 def test_zegna_knit_polos_use_sweater_rows():
