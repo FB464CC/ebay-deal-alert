@@ -595,8 +595,10 @@ VINTED_PHOTO_OPENROUTER_MODEL = str(
 )
 VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS = 8
 # Last-resort strong look when Google rate-limits (429) both Gemini models.
+# 12-01: OpenRouter retired gemini-2.5-flash (404s); 3.8-flash is the same model
+# the direct Gemini backup uses, ~$0.003/look, under the $0.01 reservation.
 VINTED_STRONG_OPENROUTER_MODEL = str(
-    engine._CONFIG.get("VINTED_STRONG_OPENROUTER_MODEL", "google/gemini-2.5-flash")
+    engine._CONFIG.get("VINTED_STRONG_OPENROUTER_MODEL", "google/gemini-3.8-flash")
 )
 VINTED_APPAREL_CATEGORIES = frozenset(
     {
