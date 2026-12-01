@@ -1,9 +1,17 @@
+from datetime import datetime, timezone
 """Audit 11-20 blocker fixes for the eBay top-5 lane (collar, suit size, house, garment, seller)."""
 from unittest.mock import Mock
 
 import pytest
 
 import ebay_top5 as lane
+
+
+@pytest.fixture(autouse=True)
+def _trial_window_open(monkeypatch):
+    # The live trial lapsed 11-25 (workflow off); these tests check the lane's
+    # logic, not the calendar, so keep its window open.
+    monkeypatch.setattr(lane, "TRIAL_UNTIL", datetime(2099, 1, 1, tzinfo=timezone.utc))
 
 
 def item(title, *, size="L", score=120, pct=99.5, price=80):

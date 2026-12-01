@@ -7,6 +7,13 @@ import pytest
 import ebay_top5 as lane
 
 
+@pytest.fixture(autouse=True)
+def _trial_window_open(monkeypatch):
+    # The live trial lapsed 11-25 (workflow off); these tests check the lane's
+    # logic, not the calendar, so keep its window open.
+    monkeypatch.setattr(lane, "TRIAL_UNTIL", datetime(2099, 1, 1, tzinfo=timezone.utc))
+
+
 def listing(title="Brunello Cucinelli Men Large Cashmere Sweater", *, price=80,
             quantity=1, score=120, pct=99.5):
     return {"itemId": "v1|123|0", "title": title,
