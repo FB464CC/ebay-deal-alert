@@ -2378,6 +2378,10 @@ _PRICE_TABLE_NOT_A_POLO = re.compile(r"polo\s+(?:by\s+)?ralph\s+lauren|ralph\s+l
 VINTED_PRICE_TABLE_CATEGORIES = frozenset({"other", "knitwear", "golf"})
 _PM_JACKET = re.compile(r"\b(?:jackets?|coats?|puffers?|parkas?|windbreakers?|anoraks?)\b", re.I)
 _PM_NOT_JACKET = re.compile(r"\b(?:vests?|gilets?|blazers?|sport\s*coats?|suits?|tuxedos?)\b", re.I)
+_PM_NOT_POLO_SHIRT = re.compile(
+    r"button|dress\s*shirt|sport\s*shirt|oxford|flannel|long[\s-]*sleeve|woven|"
+    r"\bt[\s-]*shirt|\btee\b|sweat|over\s*shirt|shacket", re.I,
+)
 _PM_QUILTED = re.compile(r"quilt|puffer|\bdown\b|goose", re.I)
 
 
@@ -2418,6 +2422,13 @@ def _price_table_row(result, summary=""):
     # still fall through to its fabric (cashmere) or knit (sweater) row.
     title = _PRICE_TABLE_NOT_A_POLO.sub(" ", str(listing.get("title") or ""))
     source = _PRICE_TABLE_NOT_A_POLO.sub(" ", text)
+    # Owner 12-01: "Peter Millar Shirt" (AI $60) was a polo. A plain PM "shirt"
+    # almost always is; woven/sport shirts and tees keep no row.
+    if (
+        brand == "peter millar" and re.search(r"\bshirts?\b", title, re.I)
+        and not _PM_NOT_POLO_SHIRT.search(f"{title} {summary or ''}")
+    ):
+        title = f"{title} polo"
     # A sweatshirt word must not change how a brand without that row is read.
     pieces = [
         (piece, pattern) for piece, pattern in _PRICE_TABLE_PIECES

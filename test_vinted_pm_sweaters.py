@@ -29,3 +29,13 @@ def test_golf_shirts_use_the_polo_row():
     assert row("Peter Millar 2 pack golf shirts")[0] == 30
     assert row("Peter Millar Summer Comfort Size L")[0] == 30
     assert row("Peter Millar button down shirt L") is None
+
+
+def test_plain_peter_millar_shirt_is_a_polo():
+    # 12-01: "Peter Millar Shirt" alerted at $14 on the AI's $60.
+    assert row("Peter Millar Shirt")[0] == 30
+    assert row("Peter Millar shirt size L", "navy striped polo")[0] == 30
+    assert row("Peter Millar Shirt", "long sleeve button-down plaid") is None
+    assert row("Peter Millar long sleeve shirt") is None
+    assert row("Peter Millar T-shirt") is None
+    assert row("Peter Millar crewneck sweatshirt")[0] == 40
