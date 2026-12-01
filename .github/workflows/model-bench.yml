@@ -1,0 +1,60 @@
+name: Model Bench
+
+# Manual only. Benchmarks OpenRouter models for the Vinted bot's three AI
+# slots. Read-only: no caches, no state files, no ntfy/Telegram.
+on:
+  workflow_dispatch:
+    inputs:
+      items:
+        description: 'Listings to benchmark'
+        default: '30'
+      budget:
+        description: 'Hard OpenRouter spend cap in USD'
+        default: '1.50'
+
+concurrency:
+  group: model-bench
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  model-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run model benchmark
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BENCH_ITEMS: ${{ inputs.items }}
+          BENCH_BUDGET: ${{ inputs.budget }}
+        run: python bench_models.py --items "$BENCH_ITEMS" --budget "$BENCH_BUDGET"
+
+      - name: Publish results
+        if: always()
+        run: |
+          if [ -f bench_results.md ]; then cat bench_results.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: |
+            bench_results.md
+            bench_results.jsonl
+          if-no-files-found: warn
