@@ -20,7 +20,7 @@ import time
 from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -595,11 +595,58 @@ VINTED_PHOTO_OPENROUTER_MODEL = str(
 )
 VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS = 8
 # Last-resort strong look when Google rate-limits (429) both Gemini models.
-# 12-01: OpenRouter retired gemini-2.5-flash (404s); 3.8-flash is the same model
-# the direct Gemini backup uses, ~$0.003/look, under the $0.01 reservation.
+# 12-01: OpenRouter retired gemini-2.5-flash. Model bench (26 live listings,
+# audit/modelbench): 3.5-flash-lite agreed 92% with 3.8-flash at p50 1.4 s vs
+# 8.2 s (3.8's p90 12.8 s overran the 10 s limit) and ~$0.0013 vs $0.0054/look.
 VINTED_STRONG_OPENROUTER_MODEL = str(
-    engine._CONFIG.get("VINTED_STRONG_OPENROUTER_MODEL", "google/gemini-3.8-flash")
+    engine._CONFIG.get("VINTED_STRONG_OPENROUTER_MODEL", "google/gemini-3.5-flash-lite")
 )
+# 12-01 self-heal: when OpenRouter retires a model, each slot walks its chain.
+# The configured model (config.json override) is always first; reorder the tails
+# here. A benchmark picks the final order.
+VINTED_MODEL_CHAIN_TAILS = {
+    "prescreen": (VINTED_PRESCREEN_FALLBACK_MODEL, "google/gemini-3.1-flash-lite"),
+    "photo": ("google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite"),
+    "strong": ("google/gemini-3.7-flash", "google/gemini-3.8-flash"),
+}
+VINTED_MODELS_URL = "https://openrouter.ai/api/v1/models"
+_DEAD_MODELS = set()  # retired this run (startup /models check or runtime 404)
+
+
+def _model_chain(slot):
+    head = {
+        "prescreen": VINTED_PRESCREEN_MODEL,
+        "photo": VINTED_PHOTO_OPENROUTER_MODEL,
+        "strong": VINTED_STRONG_OPENROUTER_MODEL,
+    }[slot]
+    return list(dict.fromkeys((head, *VINTED_MODEL_CHAIN_TAILS[slot])))
+
+
+def _live_models(slot):
+    chain = _model_chain(slot)
+    return [m for m in chain if m not in _DEAD_MODELS] or chain[:1]
+
+
+_RETIRED_BODY = re.compile(
+    r"not a valid model|invalid model|no such model|unknown model"
+    r"|model (?:id )?(?:does not exist|not found|is not available)"
+    r"|model.{0,30}(?:has been|was) (?:removed|retired|deprecated)",
+    re.IGNORECASE,
+)
+
+
+def _retire_signal(exc):
+    """'yes' = OpenRouter says the model id is gone, 'maybe' = confirm via /models."""
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    body = str(getattr(response, "text", "") or "")
+    if status not in (400, 404) or re.search(r"no endpoints found that support", body, re.I):
+        return "no"  # image-input / feature mismatch, the model itself is fine
+    if _RETIRED_BODY.search(body):
+        return "yes"
+    return "maybe" if status == 404 else "no"
+
+
 VINTED_APPAREL_CATEGORIES = frozenset(
     {
         "golf",
@@ -1911,6 +1958,8 @@ def _load_state(path):
         result["alerts_today"] = state["alerts_today"]
     if isinstance(state.get("heartbeat_sent"), str):
         result["heartbeat_sent"] = state["heartbeat_sent"]
+    if isinstance(state.get("model_notified"), list):
+        result["model_notified"] = [s for s in state["model_notified"] if isinstance(s, str)]
     return result
 
 
@@ -2798,6 +2847,9 @@ def _merge_ai_result(result, ai_result, category):
         ai_result.get("estimated_resale_value")
     )
     result["price_confidence"] = ai_result.get("price_confidence")
+    # 12-01 self-audit: keep the AI's own number so calibration can compare it
+    # with the table row (the logged estimate is already capped).
+    result["vinted_ai_raw_resale"] = result["estimated_resale_value"]
     if category in VINTED_PRICE_TABLE_CATEGORIES or category in {"tailoring", "outerwear"}:
         _cap_to_price_table(result, "estimated_resale_value", summary)
         _cap_to_price_table(result, "estimated_retail_price", summary, index=1)
@@ -3039,6 +3091,9 @@ class VintedFastLane:
         self._claimed_items = set()
         self._request_lock = threading.Lock()
         self._poll_thread = None
+        self._model_notified = set()
+        self._listed = None
+        self._expiring = {}
 
     def _call_vinted_prescreen_model(self, model, content, hard_stop):
         if self.prescreen_calls >= VINTED_PRESCREEN_MAX_PER_RUN:
@@ -3060,6 +3115,7 @@ class VintedFastLane:
         answer = None
         cost = None
         error = None
+        dead = False
         try:
             response = requests.post(
                 VINTED_PRESCREEN_URL,
@@ -3089,6 +3145,7 @@ class VintedFastLane:
         ) as exc:
             error = str(exc)
             answer = None
+            dead = self._retire_model(model, exc)
         latency = time.monotonic() - started
         logger.info(
             "vinted prescreen model=%s answer=%s latency=%.3fs cost=%s",
@@ -3103,7 +3160,96 @@ class VintedFastLane:
             "latency_seconds": latency,
             "cost_usd": cost,
             "error": error,
+            "dead": dead,
         }
+
+    def _retire_model(self, model, exc):
+        """True when exc says OpenRouter no longer serves model; marks it dead."""
+        if not isinstance(exc, requests.exceptions.HTTPError):
+            return False
+        signal = _retire_signal(exc)
+        if signal == "maybe":
+            listed = self._fetch_listed()
+            signal = "yes" if listed is not None and model not in listed else "no"
+        if signal != "yes":
+            return False
+        if model not in _DEAD_MODELS:
+            _DEAD_MODELS.add(model)
+            logger.warning("vinted-fast OpenRouter model %s is gone; skipping it this run", model)
+            self._heal_notify(
+                model, f"OpenRouter retired {model}; calls now use the next model. Update config."
+            )
+        return True
+
+    def _heal_notify(self, model, message):
+        """One push per model, ever: notified ids persist in the lane state file."""
+        try:
+            with self._state_lock:
+                durable = _load_state(self.state_path)
+                seen = durable.get("model_notified", [])
+                if model in seen or model in self._model_notified:
+                    return
+                self._model_notified.add(model)
+                seen = seen + [model]
+                if not self.dry_run:
+                    durable["model_notified"] = seen
+                    _save_state(self.state_path, durable)
+                    if isinstance(getattr(self, "_state", None), dict):
+                        self._state["model_notified"] = seen
+            self._ntfy("Vinted bot: model retired", message, 4, "warning")
+        except Exception as exc:  # a push failure must never break a look
+            logger.warning("vinted-fast model-heal ntfy failed: %s", exc)
+
+    def _fetch_listed(self):
+        """Ids OpenRouter lists and keeps past now+2d; None on error. Cached per run."""
+        if self._listed is not None:
+            return self._listed
+        try:
+            response = requests.get(VINTED_MODELS_URL, timeout=10)
+            response.raise_for_status()
+            entries = response.json()["data"]
+            cutoff = datetime.now(timezone.utc) + timedelta(days=2)
+            listed = set()
+            for entry in entries:
+                expires = entry.get("expiration_date")
+                if expires:
+                    try:
+                        when = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+                        if when.tzinfo is None:
+                            when = when.replace(tzinfo=timezone.utc)
+                        if when <= cutoff:
+                            self._expiring[entry["id"]] = str(expires)[:10]
+                            continue
+                    except ValueError:
+                        pass
+                listed.add(entry["id"])
+        except (requests.exceptions.RequestException, KeyError, TypeError,
+                ValueError, AttributeError) as exc:
+            logger.warning("vinted-fast model check skipped, keeping configured models: %s", exc)
+            return None
+        self._listed = listed
+        return listed
+
+    def _heal_models(self):
+        """Startup: swap any slot whose configured model OpenRouter no longer lists."""
+        listed = self._fetch_listed()
+        if listed is None:
+            return
+        for slot in VINTED_MODEL_CHAIN_TAILS:
+            chain = _model_chain(slot)
+            pick = next((m for m in chain if m in listed), None)
+            if pick is None or pick == chain[0]:
+                if pick is None:
+                    logger.warning("vinted-fast %s: no chain model is listed; keeping %s", slot, chain[0])
+                continue
+            _DEAD_MODELS.update(chain[:chain.index(pick)])
+            logger.warning("vinted-fast %s model %s unavailable; using %s", slot, chain[0], pick)
+            old = chain[0]
+            if old in self._expiring:
+                msg = f"{old} expires {self._expiring[old]}; {slot} switched to {pick}. Update config."
+            else:
+                msg = f"OpenRouter retired {old}; {slot} now uses {pick}. Update config."
+            self._heal_notify(old, msg)
 
     def _run_vinted_prescreen(self, result, hard_stop):
         """Run the cheap negative-only OpenRouter photo screen, failing open."""
@@ -3153,8 +3299,10 @@ class VintedFastLane:
         )
 
         attempts = []
-        models = (VINTED_PRESCREEN_MODEL, VINTED_PRESCREEN_FALLBACK_MODEL)
-        for model in dict.fromkeys(models):
+        budget, skipped_dead = 2, False
+        for model in _live_models("prescreen"):
+            if budget <= 0:
+                break
             attempt = self._call_vinted_prescreen_model(
                 model, content, hard_stop
             )
@@ -3163,6 +3311,10 @@ class VintedFastLane:
             attempts.append(attempt)
             if type(attempt["answer"]) is bool:
                 break
+            if attempt["dead"] and not skipped_dead:
+                skipped_dead = True  # a retired model gets one free retry
+                continue
+            budget -= 1
 
         if attempts:
             final = attempts[-1]
@@ -3245,7 +3397,7 @@ class VintedFastLane:
         # free Gemini is the backup.
         strong_result = self._openrouter_strong_look(prompt, images, hard_stop)
         if isinstance(strong_result, dict):
-            result["vinted_strong_model"] = f"openrouter:{VINTED_STRONG_OPENROUTER_MODEL}"
+            result["vinted_strong_model"] = f"openrouter:{_live_models('strong')[0]}"
         for model in (() if isinstance(strong_result, dict) else (VINTED_STRONG_VISION_MODEL,)):
             timeout = engine._deadline_timeout(
                 hard_stop, VINTED_STRONG_PRIMARY_TIMEOUT_SECONDS
@@ -3339,6 +3491,7 @@ class VintedFastLane:
         result["vinted_strong_estimated_resale_value"] = engine._sane_ai_price(
             strong_result.get("estimated_resale_value")
         )
+        result["vinted_strong_raw_resale"] = result["vinted_strong_estimated_resale_value"]
         _cap_to_price_table(
             result, "vinted_strong_estimated_resale_value", result.get("vinted_ai_summary") or ""
         )
@@ -3368,7 +3521,7 @@ class VintedFastLane:
         started = self.clock()
         result = self._openrouter_strong_look(
             prepared["prompt"], prepared["images"], hard_stop,
-            model=VINTED_PHOTO_OPENROUTER_MODEL, limit=VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS,
+            slot="photo", limit=VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS,
         )
         if not isinstance(result, dict) and self.clock() - started < 2:
             # Audit 11-16: flash-lite 429s in under a second on ~15% of checks
@@ -3389,14 +3542,10 @@ class VintedFastLane:
             timeout=VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS, hard_stop=hard_stop,
         )
 
-    def _openrouter_strong_look(self, prompt, images, hard_stop, model=None, limit=None):
+    def _openrouter_strong_look(self, prompt, images, hard_stop, model=None, limit=None,
+                                slot="strong"):
         api_key = str(os.environ.get("OPENROUTER_API_KEY") or "").strip()
-        timeout = engine._deadline_timeout(hard_stop, limit or VINTED_STRONG_VISION_TIMEOUT_SECONDS)
-        if not api_key or timeout is None:
-            return None
-        if not engine._reserve_paid_ai_spend(
-            engine.AI_PAID_VISION_RESERVATION_USD, kind="vision"
-        ):
+        if not api_key:
             return None
         content = [{"type": "text", "text": prompt}] + [
             {
@@ -3408,33 +3557,49 @@ class VintedFastLane:
             }
             for image, mime_type in images
         ]
-        try:
-            response = requests.post(
-                VINTED_PRESCREEN_URL,
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model or VINTED_STRONG_OPENROUTER_MODEL,
-                    "messages": [{"role": "user", "content": content}],
-                    "max_tokens": 1500,
-                    "temperature": 0,
-                },
-                timeout=timeout,
+        models = [model] if model else _live_models(slot)
+        for attempt_no, name in enumerate(models[:2]):
+            timeout = engine._deadline_timeout(
+                hard_stop, limit or VINTED_STRONG_VISION_TIMEOUT_SECONDS
             )
-            response.raise_for_status()
-            response_payload = response.json()
-            engine._settle_paid_ai_spend(
-                engine.AI_PAID_VISION_RESERVATION_USD,
-                _openrouter_usage_cost(response_payload),
-            )
-            text = response_payload["choices"][0]["message"]["content"]
-            parsed = engine._load_ai_json(str(text or ""))
-        except (requests.exceptions.RequestException, KeyError, IndexError,
-                TypeError, ValueError, AttributeError) as exc:
-            logger.warning("vinted-fast OpenRouter strong look failed: %s", exc)
-            return None
-        if isinstance(parsed, list) and len(parsed) == 1:
-            parsed = parsed[0]
-        return parsed if isinstance(parsed, dict) else None
+            if timeout is None:
+                return None
+            if not engine._reserve_paid_ai_spend(
+                engine.AI_PAID_VISION_RESERVATION_USD, kind="vision"
+            ):
+                return None
+            try:
+                response = requests.post(
+                    VINTED_PRESCREEN_URL,
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": name,
+                        "messages": [{"role": "user", "content": content}],
+                        "max_tokens": 1500,
+                        "temperature": 0,
+                    },
+                    timeout=timeout,
+                )
+                response.raise_for_status()
+                response_payload = response.json()
+                engine._settle_paid_ai_spend(
+                    engine.AI_PAID_VISION_RESERVATION_USD,
+                    _openrouter_usage_cost(response_payload),
+                )
+                text = response_payload["choices"][0]["message"]["content"]
+                parsed = engine._load_ai_json(str(text or ""))
+            except (requests.exceptions.RequestException, KeyError, IndexError,
+                    TypeError, ValueError, AttributeError) as exc:
+                logger.warning("vinted-fast OpenRouter strong look failed: %s", exc)
+                if attempt_no == 0 and self._retire_model(name, exc):
+                    # the retired call never ran: don't leave its reservation charged
+                    engine._settle_paid_ai_spend(engine.AI_PAID_VISION_RESERVATION_USD, 0.0)
+                    continue  # retired model: retry once with the next one
+                return None
+            if isinstance(parsed, list) and len(parsed) == 1:
+                parsed = parsed[0]
+            return parsed if isinstance(parsed, dict) else None
+        return None
 
     def _strong_look_veto_reason(self, result):
         if result.get("vinted_strong_checked") is not True:
@@ -4214,7 +4379,17 @@ class VintedFastLane:
         listing = result.get("listing") or {}
         if result.get("vinted_instant_alerted") or listing.get("itemId") in self._instant_pinged:
             self._followed_up.add(listing.get("itemId"))
-            if verdict != "OFFER_ALERTED":
+            if verdict in {"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"}:
+                # 12-01: a $20 Zegna cashmere FAST ping got "SKIP: Failed the
+                # full check" when the AI was down; nothing had failed.
+                self._ntfy(
+                    f"NOT CHECKED: {str(listing.get('title') or '')[:50]}",
+                    "The AI check was down, so the bot could not verify this one. "
+                    "Judge it yourself.\n" + self._followup_numbers(result),
+                    "3", "warning", listing.get("itemWebUrl"),
+                    item_id=listing.get("itemId"),
+                )
+            elif verdict != "OFFER_ALERTED":
                 self._ntfy(
                     f"SKIP: {str(listing.get('title') or '')[:50]}",
                     f"Failed the full check: {result.get('reason') or verdict}\n"
@@ -5195,6 +5370,8 @@ class VintedFastLane:
         if not self.searches:
             logger.warning("vinted-fast has no enabled Vinted searches")
             return {"requests": 0, "new_items": 0, "backoffs": 0}
+        if str(os.environ.get("OPENROUTER_API_KEY") or "").strip():
+            self._heal_models()
         state = self._state = _load_state(self.state_path)
         lane_conn = engine.init_db(self.seen_db_path)
         main_conn = _main_seen_connection(

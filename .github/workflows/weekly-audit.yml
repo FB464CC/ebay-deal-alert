@@ -1,0 +1,58 @@
+name: Weekly Vinted Audit
+
+on:
+  schedule:
+    - cron: '0 15 * * 0'  # Sunday 15:00 UTC = 10 AM ET
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Same three-path block as vinted-fast.yml: the cache version hashes the paths.
+      # Read-only: the unique key is never saved, so this restores the newest
+      # fast-lane cache without touching it.
+      - name: Restore Vinted fast-lane state (read-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            vinted_fast_seen.db
+            vinted_fast_state.json
+            vinted_fast_log.jsonl
+          key: vinted-fast-audit-readonly-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vinted-fast-state-v1-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Public repo: the report stays on disk and the log prints counts only.
+      # The decision-log artifact IS downloadable by any signed-in GitHub user
+      # (feedback/purchase-tap rows are stripped by the script).
+      - name: Run self-audit
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python self_audit.py --log vinted_fast_log.jsonl --report audit_report.md --artifact-log decision_log_30d.jsonl
+
+      - name: Upload decision log
+        uses: actions/upload-artifact@v4
+        with:
+          name: decision-log
+          path: decision_log_30d.jsonl
+          retention-days: 14
