@@ -1393,6 +1393,34 @@ _GIFT_NEW_PRICES = (
 GIFT_GENERIC_NEW = 50
 GIFT_STEAL_FRACTION = 0.5
 
+# Owner 12-02: Christmas gift, T3 SinglePass Curl X 1.25"/1.5" ("not the short
+# one"; any colour; used good is fine). "True steal" = beats ~90% of eBay sold
+# 11-11..11-30 (used p10 $48, new p10 $65, + tax): $50 all-in used, $60 new.
+# Black Friday new was $135, list $160. ponytail: title-only barrel check.
+T3_GIFT_SEARCH_ID = "vinted-gift-t3-curl-x"
+_T3_CURL_X = re.compile(r"curl\s*-?\s*x\b|\bcurlx\b|extra[\s-]*long", re.IGNORECASE)
+_T3_NOT = re.compile(
+    r"\b1\s*(?:\"|”|''|in\b|inch)|\b(?:short|mini|travel|kids?|straighten\w*|flat\s*iron"
+    r"|dryer|brush|bundle|lot)\b|\+|\band\b",
+    re.IGNORECASE,
+)
+T3_STEAL_ALL_IN = {"new": 60, "used": 50}
+
+
+def _t3_gift_reason(title, condition, price, shipping):
+    if not _T3_CURL_X.search(title or ""):
+        return "T3 watch: not the SinglePass Curl X (extra-long barrel)"
+    if _T3_NOT.search(title or ""):
+        return "T3 watch: 1-inch, short barrel, bundle or not the curling iron"
+    condition = str(condition or "").casefold()
+    if not re.match(r"(new|very good|good)", condition):
+        return f"T3 watch: condition '{condition or '?'}' is below good"
+    cap = T3_STEAL_ALL_IN["new" if condition.startswith("new") else "used"]
+    all_in = (float(price) * 1.05 + 0.70 + float(shipping)) * (1 + engine.SALES_TAX_RATE)
+    if all_in > cap:
+        return f"T3 watch: ~${all_in:.0f} all-in is not a true steal (cap ${cap})"
+    return None
+
 
 def _gift_reason(title, brand, condition, price, shipping):
     if not _GIFT_GOOD_CONDITION.search(str(condition or "")):
@@ -3948,9 +3976,13 @@ class VintedFastLane:
         # all-in math adds itself (it was counted twice until 11-17).
         postage = _listing_shipping(listing)
         her = result.get("search_id") == HER_GIFT_SEARCH_ID
-        reason = _her_gift_reason(condition, price, postage) if her else _gift_reason(
-            title, item.get("brand_title") or "", condition, price, postage
-        )
+        t3 = result.get("search_id") == T3_GIFT_SEARCH_ID
+        if t3:
+            reason = _t3_gift_reason(title, condition, price, postage)
+        elif her:
+            reason = _her_gift_reason(condition, price, postage)
+        else:
+            reason = _gift_reason(title, item.get("brand_title") or "", condition, price, postage)
         if reason:
             self._finish(conn, result, item_id, fingerprint, total_price, reason)
             return
@@ -3962,18 +3994,28 @@ class VintedFastLane:
         self.statuses[str(status or "ERROR")] += 1
         if status in {401, 403, 429}:
             raise VintedRequestBlocked(status)
-        seller_reason = _seller_trust_reason(stats, strict=True)
+        # T3: owner rule "no-review seller = flag, not block"; Vinted holds the
+        # payment until she confirms.
+        seller_reason = _seller_trust_reason(stats, strict=not t3)
         if seller_reason:
             self._finish(conn, result, item_id, fingerprint, total_price, seller_reason)
             return
         all_in = (price * 1.05 + 0.70 + postage) * (1 + engine.SALES_TAX_RATE)
         logger.info("vinted-fast gift alert: $%g | %s", price, title)
+        if t3:
+            reviews = stats.get("feedback_count")
+            note = ("T3 Curl X Christmas watch: true steal (eBay used ~$68, new ~$85). "
+                    "Check the barrel is 1.25\" or 1.5\"."
+                    + (" Seller has 0 reviews." if not reviews else ""))
+        elif her:
+            note = (f"Gift for Kenzie: women's {listing.get('size') or 'S'}, proven seller. "
+                    "No AI photo check: look at the label.")
+        else:
+            note = "Towel warmer watch for Kenzie: half off new or better, all-in."
         self._ntfy(
             f"GIFT ${price:g}: {title[:50]}",
             f"${price:g} (~${all_in:.0f} all-in) {title}\n{condition}\n"
-            + (f"Gift for Kenzie: women's {listing.get('size') or 'S'}, proven seller. "
-               "No AI photo check: look at the label."
-               if her else "Towel warmer watch for Kenzie: half off new or better, all-in.")
+            + note
             + (f"\n{_ship_note(listing)}" if _ship_note(listing) else ""),
             "4", "gift", listing.get("itemWebUrl"),
             (listing.get("image") or {}).get("imageUrl"), item_id=item_id,
