@@ -1,4 +1,6 @@
 """Owner 11-25: Hermes ties on; dress shoes on for "only the absolute biggest steals"."""
+from unittest import mock
+
 import ebay_deal_alert as engine
 import platforms as marketplaces
 import vinted_fast as fast
@@ -63,3 +65,38 @@ def test_dress_shoes_are_on_but_steal_only(tmp_path):
         assert fast._wanted_shoes(search, "footwear")
         assert fast._steal_only_reason({"deal_rating": "Great Deal"}, search)
         assert fast._steal_only_reason({"deal_rating": "Steal"}, search) is None
+
+
+def test_allen_edmonds_used_pairs_reject_before_ai(tmp_path):
+    # Owner 12-02: "so many allen edmonds shoes ... i dont think i really need
+    # many more unless its actually brand new and the greatest steal of my life".
+    # 18 AE pings in 30 days (8 steals + 10 offers), 1 bought.
+    from test_vinted_fast import _raw_item
+    search = next(s for s in engine.SAVED_SEARCHES if s["id"] == "vinted-allen-edmonds-shoes")
+    lane = fast.VintedFastLane(
+        searches=[search], state_path=tmp_path / "state", seen_db_path=tmp_path / "seen.db",
+        log_path=tmp_path / "lane.jsonl", schedule=[],
+    )
+    conn = engine.init_db(lane.seen_db_path)
+    for n, (status, blocked) in enumerate([
+        ("Very good", True), ("Good", True), (None, True),
+        ("New without tags", False), ("New with tags", False),
+    ]):
+        item = _raw_item(f"ae{n}")
+        item.update(title="Allen Edmonds Park Avenue Oxford size 12", size_title="12",
+                    price={"amount": "15"}, total_item_price={"amount": "15"},
+                    item_box={"first_line": "Allen Edmonds"})
+        if status:
+            item["status"] = status
+        with (
+            mock.patch.object(engine, "fetch_vinted_item_page_details",
+                              return_value={"_http_status": 200}),
+            mock.patch.object(engine, "check_photos_with_gemini"),
+        ):
+            _listing, _result, reason = lane._cheap_result(conn, None, item, search)
+        assert ("brand-new only" in str(reason or "")) is blocked, (status, reason)
+    conn.close()
+    # Other shoe searches keep taking used pairs.
+    others = [s for s in engine.SAVED_SEARCHES
+              if s.get("category") == "footwear" and s.get("enabled") and s.get("new_only")]
+    assert [s["id"] for s in others] == ["vinted-allen-edmonds-shoes"]

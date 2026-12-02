@@ -4904,6 +4904,15 @@ class VintedFastLane:
             return listing, None, "configured shoe size has excluded E width"
         if not _fits_size_list(search, listing, category):
             return listing, None, f"size mismatch for saved search (size {listing.get('size') or '?'})"
+        # Owner 12-02, Allen Edmonds: "i dont think i really need many more unless
+        # its actually brand new and the greatest steal of my life". steal_only
+        # still applies on top; a missing condition fails closed.
+        if search.get("new_only") and not re.match(
+            r"new\b", str(listing.get("condition") or ""), re.IGNORECASE
+        ):
+            return listing, None, (
+                f"brand-new only search: condition {listing.get('condition') or '?'}"
+            )
         title = str(listing.get("title") or "")
         description = str(listing.get("description") or "")
         if _VINTED_OFF_PLATFORM.search(f"{title} {description}"):
