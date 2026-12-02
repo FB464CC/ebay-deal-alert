@@ -751,6 +751,8 @@ class CategoryProfileLoader(unittest.TestCase):
         self.assertEqual(m.get_category_profile("cars"), {})
 
     def test_get_category_profile_fails_open_on_missing_file(self):
+        # Sweep 12-02: without this the empty cache leaked into later tests.
+        self.addCleanup(m._reset_category_profiles_cache)
         with mock.patch.object(m, "_CATEGORY_PROFILES_PATH", "does-not-exist.json"):
             m._reset_category_profiles_cache()
             self.assertEqual(m.get_category_profile("golf-equipment"), {})
@@ -8685,7 +8687,7 @@ class MarketplaceAnomalyDetection(unittest.TestCase):
         orig_searches, orig_enabled = m.SAVED_SEARCHES, m.MARKETPLACES_ENABLED
 
         def slow_but_successful(_search):
-            time.sleep(0.03)
+            time.sleep(0.3)
             return ([{"itemId": "poshmark:late", "title": "test item", "seller": {}}], 1)
 
         try:
@@ -8702,8 +8704,12 @@ class MarketplaceAnomalyDetection(unittest.TestCase):
             # late" to "timed out" - a flaky test, not a real code bug. 0.5s
             # keeps the same intent (real budget exceeded, worker still
             # collected) with real headroom for thread-scheduling variance.
-            with mock.patch.object(m, "MARKETPLACE_FETCH_BUDGET_SECONDS", 0.01), \
-                 mock.patch.object(m, "HTTP_TIMEOUT_MARGIN", 0.5), \
+            # Sweep 12-02: a 0.01s budget is under one Windows monotonic tick
+            # (15.6 ms), so the worker sometimes saw the deadline as already
+            # passed and never ran (2% flake). 0.2s budget / 0.3s worker keeps
+            # the straddle with tick-safe numbers.
+            with mock.patch.object(m, "MARKETPLACE_FETCH_BUDGET_SECONDS", 0.2), \
+                 mock.patch.object(m, "HTTP_TIMEOUT_MARGIN", 1.0), \
                  mock.patch.object(m, "notify_bot_down") as mock_notify:
                 found = m.prefetch_marketplaces(now, self.conn)
         finally:

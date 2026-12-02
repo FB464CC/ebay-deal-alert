@@ -170,7 +170,8 @@ _VINTED_WOMENS_DRESS = re.compile(
     # garment after it ("Dress Casual Shirt" and "dress pants" stay).
     r"\b(?:(?:t[\s-]?)?shirt|sweater|polo|slip|maxi|midi|mini|cocktail|wrap|sun"
     r"|wedding|party|evening|knit)[\s-]+dress(?:es)?\b(?![\s-]*shirts?\b)"
-    r"|\bdress(?:es)?\b(?![\s-]*(?:up|code|occasions?)\b)(?!.*\b(?:shirts?|pants"
+    r"|\bdress(?:es)?\b(?![\s-]*(?:up|code|occasions?|suits?|jackets?|blazers?|sweaters?|vests?)\b)"
+    r"(?!.*\b(?:shirts?|pants"
     # Production 11-03: "Canali ... double monk strap dress shoe" was a dress.
     r"|trousers|slacks|shoes?|socks|coats?|boots?|loafers?|oxfords?|belts?|watch)\b)",
     re.IGNORECASE,
@@ -271,7 +272,7 @@ _VINTED_ZEGNA_MAINLINE_TITLE = re.compile(
 # Audit 11-20: "Ermenegildo Zegna Zegna Sport Shirt ... Pin Point Twisted
 # Cotton" is a mainline sport shirt, not the Zegna Sport line; same for polos.
 _VINTED_ZEGNA_DIFFUSION = re.compile(
-    r"\bz\.?\s?zegna\b|\bzzegna\b|\bzegna\s+sport\b(?![\s-]*(?:shirts?|polos?)\b)",
+    r"\bz\.?\s?zegna\b|\bzzegna\b|\bzegna\s*sport\b(?![\s-]*(?:shirts?|polos?)\b)",
     re.IGNORECASE,
 )
 
@@ -937,6 +938,9 @@ def _vinted_brand_and_floor(result):
     listing = result.get("listing") or {}
     evidence = result.get("visible_brand_evidence") or ""
     haystack = f"{listing.get('title') or ''} {evidence}".casefold()
+    # Sweep 12-02: "Peter Miller" is valued as Peter Millar (_PRICE_TABLE_BRANDS),
+    # so it is verified as Peter Millar too, not "Unknown brand".
+    haystack = re.sub(r"peter\s*mill\w*", "peter millar", haystack)
     matches = [
         brand
         for brand in VINTED_MIN_RESALE_BY_BRAND
@@ -1023,7 +1027,14 @@ _ROW_LETTER_SIZE = re.compile(r"^\s*(XXS|XS|S|M|L|XL|XXL|XXXL|2XL|3XL)\b", re.I)
 
 
 # Audit 11-23: "swim trunks" and "swimshorts" alerted as if tops (10-28, 11-03).
-_PANTS = re.compile(r"\b(?:pants?|trousers?|slacks|jeans|chinos?|shorts|trunks|swim\s?(?:shorts|wear))\b", re.I)
+_PANTS = re.compile(
+    r"\b(?:pants?|trousers?|slacks|jeans|chinos?|shorts|trunks|swim\s?(?:shorts|wear))\b"
+    # Sweep 12-02: "Peter Millar Short" alerted. Not in a top's title ("Golf
+    # Polo Short"), not "short sleev(e)", a suit's "42 Short", or "short coat".
+    r"|^(?!.*\b(?:polos?|shirts?|tees?)\b).*(?<!\d)(?<!\d\s)\bshort\b"
+    r"(?![\s\-‐‑]*(?:sle|coat|jacket|dress|skirt|zip))",
+    re.I,
+)
 # Owner 11-08: "i dont need many more trousers... if you see a steal i cant
 # refuse, esp under like $10 for something worth $100+ still ping me." Tops
 # are the want. Full suits are exempt.
@@ -1049,7 +1060,9 @@ _XXL_FITTED = re.compile(
 # Owner 11-18: XL "more just dress shirts. xl quarterzips and normal long
 # sleeves are fine." Knits, quarter-zips and casual long sleeves keep M-XL
 # (and the 11-03 XXL megasteal knit).
-_DRESS_SHIRT = re.compile(r"\b(?:dress\s+shirt|button[\s-]?(?:down|up)|oxford|shirt)\b", re.I)
+_DRESS_SHIRT = re.compile(
+    r"\b(?:dress\s+shirt|button[\s-]?(?:down|up)|oxford|shirt|camisa|camicia|chemise|hemd)\b", re.I
+)
 # Explicit dress-shirt words win over a casual qualifier ("long sleeve dress
 # shirt" is still a dress shirt); a plain "Long Sleeve Shirt" is casual.
 _EXPLICIT_DRESS_SHIRT = re.compile(
@@ -1755,6 +1768,8 @@ def _stale_new_seller_note(stats, age_m):
 # Owner 11-29: same wave, log-only until the shadow lines prove it. Flip to
 # True to hold these instead of alerting.
 VINTED_SCAM_GATE_ENFORCE = False
+# Sweep 12-02: the reseller-closet gate never ran in production; owner flips after a week of shadow lines.
+VINTED_CLOSET_GATE_ENFORCE = False
 VINTED_SCAM_GATE_FRACTION = 0.15
 VINTED_SCAM_GATE_REASON = "scam gate: 0-review seller, stale listing, price under 15% of resale"
 
@@ -1826,6 +1841,12 @@ def _watch_flood_reason(conn, search_id, price, item_id, seller, reviews, now=No
         f"{others + 1} sellers listed {brand} watches at exactly ${price:g} "
         "within a day (scam-ring flood)"
     )
+
+
+def _member_page_down(stats):
+    """Sweep 12-02: a timeout or 5xx says nothing about the seller, so retry."""
+    status = stats.get("_http_status")
+    return "feedback_count" not in stats and (status is None or status >= 500)
 
 
 def _seller_trust_reason(stats, strict=True):
@@ -2857,18 +2878,23 @@ def _merge_ai_result(result, ai_result, category):
     if engine.PET_PRODUCT_SIGNALS.search(summary.lower()):
         return f"AI photo check found pet product: {summary}"
     damage_text = str(ai_result.get("damage_desc") or "").strip() or summary
+    # Sweep 12-02: the brand's own mark and a Gamecocks logo are wanted, the
+    # same marks the strong look exempts (a Gamecocks PM polo died here 11-20).
+    logo_seen = f"{(result.get('listing') or {}).get('title') or ''} {summary}"
+    weird_logo = ai_result.get("weird_logo_found") is True and not (
+        _exempt_logo_desc(str(ai_result.get("logo_desc") or ""), result.get("vinted_brand_key"))
+        or (_VINTED_USC_PHOTO.search(logo_seen) and not _NOT_USC.search(logo_seen)
+            and not _THIRD_PARTY_HINT.search(summary))
+    )
     if (
         ai_result.get("damage_found") is True
-        and ai_result.get("weird_logo_found") is not True
+        and not weird_logo
         and (category in VINTED_APPAREL_CATEGORIES or category == "school-gear")
         and _light_damage_only(damage_text)
     ):
         # Owner 11-20: light wear/spot/smudge/pilling is a note in the alert.
         result["vinted_light_damage"] = _one_line(damage_text)[:160]
-    elif (
-        ai_result.get("damage_found") is True
-        or ai_result.get("weird_logo_found") is True
-    ):
+    elif ai_result.get("damage_found") is True or weird_logo:
         return "AI photo check found damage or unwanted logo: " + (
             summary or "manual review needed"
         )
@@ -2936,7 +2962,8 @@ def _merge_ai_result(result, ai_result, category):
 
 def _vinted_strong_prompt(result, brand):
     listing = result.get("listing") or {}
-    title = str(listing.get("title") or "")
+    # Sweep 12-02: the seller's own title; the brand is the claim line above it.
+    title = str(listing.get("sellerTitle") or listing.get("title") or "")
     description = str(listing.get("description") or "")[:1500]
     return (
         "Inspect up to four photos from this Vinted menswear listing as a strict "
@@ -3025,10 +3052,19 @@ def _names_own_mark(desc, brand_key):
     if not brand_key:
         return False
     brand = r"\s+".join(map(re.escape, str(brand_key).split()))
-    return bool(re.search(
+    if re.search(
         rf"\b(?:is|which\s+is)\s+(?:the\s+)?(?:ermenegildo\s+|ralph\s+lauren\s+)?{brand}\b",
         desc, re.IGNORECASE,
-    ))
+    ):
+        return True
+    # Sweep 12-02: "Peter Millar logo on left chest" vetoed a PM shirt. A clause
+    # that opens with the brand counts when nothing else is named in it (no
+    # other capitalised name, no second logo/text/crest).
+    lead = re.match(rf"\s*(?:the\s+|a\s+)?{brand}\b(.*)", desc, re.IGNORECASE | re.DOTALL)
+    return bool(lead) and not re.search(r"\b[A-Z]", lead.group(1)) and len(re.findall(
+        r"\b(?:logos?|text|crests?|emblems?|badges?|patch(?:es)?|marks?|wordmarks?|letters?)\b",
+        lead.group(1), re.IGNORECASE,
+    )) <= 1
 
 
 # Owner 11-24: an $18 "Peter Millar Gamecock shirt" was vetoed over its
@@ -3136,6 +3172,9 @@ class VintedFastLane:
         self._summary_started = None
         self._instant_pinged = set()
         self._followed_up = set()
+        # Sweep 12-02: item ids whose verdict a transient failure cost, and tries used.
+        self._retry_due = set()
+        self._retries = Counter()
         self._first_seen = {}
         self._alert_watch = {}
         self._last_feedback_poll = None
@@ -3521,6 +3560,8 @@ class VintedFastLane:
                 if status is not None
                 else str(last_error or "no usable strong-model result")
             )
+            # Sweep 12-02: a provider failure (not a cap or the budget) is retried.
+            result["vinted_retry"] = reason
             return self._strong_look_unavailable(result, reason)
 
         result["vinted_strong_checked"] = True
@@ -3569,6 +3610,14 @@ class VintedFastLane:
         return strong_result
 
     def _first_photo_check(self, listing, category, hard_stop, search_query):
+        # Sweep 12-02: the prompt calls the title the seller's own text, so a
+        # brand tag the bot prefixed is shown apart and marked unverified.
+        title = str(listing.get("title") or "")
+        seller_title = str(listing.get("sellerTitle") or title)
+        if seller_title != title:
+            tag = title[: len(title) - len(seller_title)] if title.endswith(seller_title) else title
+            listing = {**listing, "title": f"{seller_title} (Vinted brand tag picked by the "
+                                          f"seller, unverified: {tag.strip()})"}
         prepared = engine.check_photos_with_gemini(
             listing,
             category=category,
@@ -3656,6 +3705,9 @@ class VintedFastLane:
                     # the retired call never ran: don't leave its reservation charged
                     engine._settle_paid_ai_spend(engine.AI_PAID_VISION_RESERVATION_USD, 0.0)
                     continue  # retired model: retry once with the next one
+                if _strong_http_status(exc) is not None:
+                    # Sweep 12-02: an HTTP refusal (429/5xx) is not billed; a timeout may be.
+                    engine._settle_paid_ai_spend(engine.AI_PAID_VISION_RESERVATION_USD, 0.0)
                 return None
             if isinstance(parsed, list) and len(parsed) == 1:
                 parsed = parsed[0]
@@ -3843,7 +3895,7 @@ class VintedFastLane:
         ceiling = self._counter_ceiling(result, category, search)
         if ceiling is not None and ceiling >= view["item_price"]:
             how += f". Take a counter up to ${ceiling}"
-        self._ntfy(
+        delivered = self._ntfy(
             f"{kind.upper()} {brand} {ask} (list ${result['item_price']:g})"
             + (f" {size}" if size else "") + f": {title[:40]}",
             f"{how}\n~${view['price']:.0f} all-in "
@@ -3861,6 +3913,10 @@ class VintedFastLane:
             listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
             item_id=listing.get("itemId"), silent_mirror=kind == "offer" and not loud,
         )
+        if delivered is False:
+            # Sweep 12-02: no slot, no OFFER_ALERTED; a later poll tries again.
+            result["vinted_retry"] = f"{kind} alert not delivered"
+            return False
         self._watch_alert(listing, kind=kind)
         conn.execute(
             "INSERT OR REPLACE INTO offer_alerts VALUES (?, ?, ?)",
@@ -4000,6 +4056,8 @@ class VintedFastLane:
         # T3: owner rule "no-review seller = flag, not block"; Vinted holds the
         # payment until she confirms.
         seller_reason = _seller_trust_reason(stats, strict=not t3)
+        if seller_reason and _member_page_down(stats):
+            result["vinted_retry"] = "member page unavailable"
         if seller_reason:
             self._finish(conn, result, item_id, fingerprint, total_price, seller_reason)
             return
@@ -4015,14 +4073,19 @@ class VintedFastLane:
                     "No AI photo check: look at the label.")
         else:
             note = "Towel warmer watch for Kenzie: half off new or better, all-in."
-        self._ntfy(
+        if self._ntfy(
             f"GIFT ${price:g}: {title[:50]}",
             f"${price:g} (~${all_in:.0f} all-in) {title}\n{condition}\n"
             + note
             + (f"\n{_ship_note(listing)}" if _ship_note(listing) else ""),
             "4", "gift", listing.get("itemWebUrl"),
             (listing.get("image") or {}).get("imageUrl"), item_id=item_id,
-        )
+        ) is False:
+            # Sweep 12-02: not ALERTED; a later poll tries again.
+            result["vinted_retry"] = "gift alert not delivered"
+            self._finish(conn, result, item_id, fingerprint, total_price,
+                         "gift alert not delivered", verdict="DELIVERY_FAILED")
+            return
         self._watch_alert(listing, kind="gift")
         self._finish(conn, result, item_id, fingerprint, total_price,
                      "gift watch alert", verdict="ALERTED")
@@ -4305,8 +4368,9 @@ class VintedFastLane:
         note = _age_note(getattr(self, "_listed_age_m", {}).get(item_id))
         if note:
             message = f"{note}\n{message}"
+        mirrored = False
         if int(priority) >= 4 or silent_mirror:
-            engine.telegram_mirror(
+            mirrored = engine.telegram_mirror(
                 title, message, headers.get("Click"), image_url, silent=silent_mirror,
             )
         # 11-16: a FAST ping died on one ntfy 429 with no second try (the full
@@ -4319,11 +4383,14 @@ class VintedFastLane:
                     headers=headers,
                     timeout=5,
                 ).raise_for_status()
-                break
+                return True
             except requests.exceptions.RequestException as exc:
                 logger.warning("vinted-fast ntfy post failed: %s", exc)
                 if attempt == 0:
                     time.sleep(1)
+        # Sweep 12-02: False = nothing went to the phone, so callers must not log
+        # it as sent; a Telegram copy counts (a resend would duplicate it).
+        return bool(mirrored)
 
     def _poll_feedback(self, state):
         feedback_topic = f"{engine.NTFY_TOPIC}-fb"
@@ -4369,7 +4436,8 @@ class VintedFastLane:
                 elapsed = (tap_time - watch["alert_time"]
                            if isinstance(tap_time, (int, float)) and "alert_time" in watch
                            else None)
-                logger.info("vinted-fast feedback: %s %s%s", outcome, item_id,
+                # The Actions log is public: no item id (the jsonl keeps it).
+                logger.info("vinted-fast feedback: %s%s", outcome,
                             f" {elapsed:.0f}s since alert" if elapsed is not None else "")
                 with self.log_path.open("a", encoding="utf-8", newline="") as log_file:
                     log_file.write(json.dumps(record, separators=(",", ":")) + "\n")
@@ -4449,22 +4517,32 @@ class VintedFastLane:
         if reason:
             result["verdict"] = verdict
             result["reason"] = reason
-        if verdict in {"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"}:
+        # Sweep 12-02: a transient failure (AI provider, member page, alert send)
+        # leaves the item unseen; a later normal poll of a feed showing it
+        # queues it again (run()). NO_AI_BUDGET and caps never set this.
+        # ponytail: in-memory per run, at most 2 retries per item; an item that leaves the
+        # feed page or outlives the run is not retried (and not marked seen).
+        retry = result.pop("vinted_retry", None)
+        if self._retries[item_id] >= 2:
+            retry = None
+        if verdict in {"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"} and not retry:
             self.stats["ai_unavailable"] += 1
         listing = result.get("listing") or {}
         if result.get("vinted_instant_alerted") or listing.get("itemId") in self._instant_pinged:
+            repeat = listing.get("itemId") in self._followed_up
             self._followed_up.add(listing.get("itemId"))
             if verdict in {"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"}:
                 # 12-01: a $20 Zegna cashmere FAST ping got "SKIP: Failed the
                 # full check" when the AI was down; nothing had failed.
-                self._ntfy(
-                    f"NOT CHECKED: {str(listing.get('title') or '')[:50]}",
-                    "The AI check was down, so the bot could not verify this one. "
-                    "Judge it yourself.\n" + self._followup_numbers(result),
-                    "3", "warning", listing.get("itemWebUrl"),
-                    item_id=listing.get("itemId"),
-                )
-            elif verdict != "OFFER_ALERTED":
+                if not repeat:  # a retried outage pings once
+                    self._ntfy(
+                        f"NOT CHECKED: {str(listing.get('title') or '')[:50]}",
+                        "The AI check was down, so the bot could not verify this one. "
+                        "Judge it yourself.\n" + self._followup_numbers(result),
+                        "3", "warning", listing.get("itemWebUrl"),
+                        item_id=listing.get("itemId"),
+                    )
+            elif verdict != "OFFER_ALERTED" and not retry:
                 self._ntfy(
                     f"SKIP: {str(listing.get('title') or '')[:50]}",
                     f"Failed the full check: {result.get('reason') or verdict}\n"
@@ -4472,6 +4550,13 @@ class VintedFastLane:
                     "2", "x", listing.get("itemWebUrl"),
                     item_id=listing.get("itemId"),
                 )
+        if retry:
+            self._retries[item_id] += 1
+            result["reason"] = (f"{result.get('reason') or verdict} (retry "
+                                f"{self._retries[item_id]}/2 on a later poll: {retry})")
+            self._log_result(result)
+            self._retry_due.add(item_id)
+            return
         self._log_result(result)
         engine.mark_seen(conn, item_id, fingerprint, total_price)
 
@@ -4673,6 +4758,13 @@ class VintedFastLane:
         main_conn = _main_seen_connection(self.main_seen_db_path, self.seen_db_path)
         try:
             self._process_item(conn, main_conn, item, target, deadline)
+        except VintedRequestBlocked:
+            raise  # not marked seen: the poll after the backoff retries it
+        except Exception:
+            # Sweep 12-02: an error must not leave a FAST ping with no follow-up.
+            self._followup_if_silent(item)
+            raise
+        else:
             self._followup_if_silent(item)
         finally:
             conn.close()
@@ -5209,6 +5301,8 @@ class VintedFastLane:
             seller_reason = _seller_trust_reason(
                 stats, strict=category in VINTED_STRICT_SELLER_CATEGORIES
             )
+            if seller_reason and _member_page_down(stats):
+                result["vinted_retry"] = "member page unavailable"
             if seller_reason and category not in VINTED_STRICT_SELLER_CATEGORIES:
                 # Owner 11-20: clothing seller with 3+ reviews under 4.0 stars
                 # is a note in the alert, not a block (watches/fragrance unchanged).
@@ -5227,9 +5321,17 @@ class VintedFastLane:
             if not seller_reason and category == "fragrance":
                 seller_reason = _perfume_shop_reason(stats, item_id)
             if not seller_reason:
+                _vinted_brand_and_floor(result)
+                # Sweep 12-02: the display name ("Zegna") never matched; pass the key.
                 seller_reason = _closet_reseller_reason(
-                    stats, item_id, listing.get("title"), _vinted_brand_and_floor(result)[0]
+                    stats, item_id, listing.get("title"), result.get("vinted_brand_key")
                 )
+                if seller_reason and not VINTED_CLOSET_GATE_ENFORCE:
+                    logger.info(
+                        "vinted-fast closet-gate shadow: would hold $%.2f %s | %s",
+                        item_price, result.get("search_id"), listing.get("title"),
+                    )
+                    seller_reason = None
             if not seller_reason:
                 seller_reason = _fresh_account_reason(
                     stats, (item.get("user") or {}).get("id"), self._newest_user_id,
@@ -5505,6 +5607,8 @@ class VintedFastLane:
                     continue
                 self._maybe_poll_feedback(state)
                 self._maybe_heartbeat(state)
+                if engine._PAID_AI_BUDGET_EXHAUSTION:
+                    engine._notify_paid_ai_budget_exhausted_once(engine._PAID_AI_BUDGET_EXHAUSTION)
                 kind, search = self.schedule[index % len(self.schedule)]
                 index += 1
                 if kind == "brands" and self._brand_paused():
@@ -5555,7 +5659,13 @@ class VintedFastLane:
                         lane_conn, main_conn, new_items, kind, search
                     )
                     batch = []
-                    for item in new_items:
+                    # Sweep 12-02: an item a transient failure cost its verdict
+                    # comes back from this same response (no extra request).
+                    retry_items = [
+                        i for i in items
+                        if f"vinted:{_raw_vinted_item_id(i)}" in self._retry_due
+                    ]
+                    for item in new_items + retry_items:
                         target = (
                             search if kind == "search"
                             else _her_gift_search(item)
@@ -5578,9 +5688,15 @@ class VintedFastLane:
                             # Bound queued work: no parallel per-listing Vinted
                             # requests or AI budget races, and no growing backlog.
                             if len(self._pipeline_futures) >= 8:
-                                self._pipeline_futures[0].result()
+                                # Sweep 12-02: .result() re-raised the item's error,
+                                # ending the run or backing off twice. exception()
+                                # just waits; the drain logs it or sets the block.
+                                self._pipeline_futures[0].exception()
                                 self._drain_pipelines()
+                                if self._pending_block is not None:
+                                    break  # the loop top backs off once, cursor restored
                             self._claimed_items.add(item_key)
+                            self._retry_due.discard(item_key)
                             try:
                                 self._pipeline_futures.append(
                                     self._pipeline_pool.submit(
@@ -5604,7 +5720,8 @@ class VintedFastLane:
                     continue
                 if next_water is not None:
                     state["searches"][search_id] = next_water
-                    if not self.dry_run and not self._pipeline_futures:
+                    if (not self.dry_run and not self._pipeline_futures
+                            and self._pending_block is None):
                         with self._state_lock:
                             _save_state(self.state_path, state)
                 self._summary()

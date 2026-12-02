@@ -2050,7 +2050,7 @@ def _vinted_item_to_listing(item):
     extra_images = [
         photo_url(photo)
         for photo in all_photos
-        if not photo.get("is_main") and photo_url(photo)
+        if photo_url(photo) and not photo.get("is_main")
     ]
     # The exact shipping cost is absent from the catalog item and resolved
     # later from buyer/seller location and provider. "total_item_price" IS

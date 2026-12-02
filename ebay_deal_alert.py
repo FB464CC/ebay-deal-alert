@@ -2057,10 +2057,10 @@ def fetch_vinted_item_page_details(item_url):
     """GET public Vinted description and full-size gallery preload URLs.
 
     The current ``svc-catalogue`` response includes only the cover photo.
-    The public item page preloads its gallery at ``/f800/`` before any
-    recommendation images, so the same request already needed for seller text
-    can supply the fast lane's image-first checks with up to three real listing
-    photos. Any parse or request failure returns an empty mapping.
+    The public item page embeds the item's photo list (``/f800/`` URLs), so
+    the same request already needed for seller text supplies the fast lane's
+    image-first checks with every listing photo. Any parse or request failure
+    returns an empty mapping.
     """
     try:
         resp = requests.get(
@@ -2130,6 +2130,26 @@ def fetch_vinted_item_page_details(item_url):
             continue
         if image_url not in gallery_urls:
             gallery_urls.append(image_url)
+    # Sweep 12-02: the gallery renders at most 5 tiles ("+ 3" on the fifth)
+    # and the preloads add the seller's avatar. The item's own embedded JSON,
+    # "item_id":"<id>","photos":[...] (saved pages 10939254794, 10934942219,
+    # 10760522567), lists every listing photo in order and nothing else: use
+    # it when present; the tiles and preloads above stay the fallback.
+    item_id = re.search(r"/items/(\d+)", str(item_url or ""))
+    photos_at = item_id and re.search(
+        rf'\\?"item_id\\?":\\?"{item_id.group(1)}\\?",\\?"photos\\?":(?=\[)', resp.text
+    )
+    if photos_at:
+        window = resp.text[photos_at.end():photos_at.end() + 100_000].replace('\\"', '"')
+        try:
+            photo_urls = [
+                photo["url"] for photo in json.JSONDecoder().raw_decode(window)[0]
+                if "images1.vinted.net/" in photo["url"] and "/f800/" in photo["url"]
+            ]
+        except (ValueError, KeyError, TypeError):
+            photo_urls = []
+        if photo_urls:
+            gallery_urls = list(dict.fromkeys(photo_urls))
     if gallery_urls:
         details["image_urls"] = gallery_urls
     # Owner 11-10: shipping varies per listing, $0 to $5+, and the page shows the
@@ -5272,8 +5292,10 @@ def listing_matches_size_filter(saved_search, listing):
     # search. Spelled-out letter sizes count in the title and size field only;
     # descriptions say "medium weight" and "large logo".
     title_and_size = f"{listing.get('title', '')} {listing.get('size') or ''}"
+    # Sweep 12-02: "X-Large" became "X- L " and passed an L-only search.
     for word, letter in (
-        (r"extra[\s-]*large", "XL"), (r"large", "L"), (r"medium", "M"), (r"small", "S"),
+        (r"(?:xx|2x)[\s-]*large", "XXL"), (r"(?:x|extra)[\s-]*large", "XL"),
+        (r"large", "L"), (r"medium", "M"), (r"small", "S"),
     ):
         title_and_size = re.sub(rf"\b{word}\b", f" {letter} ", title_and_size, flags=re.IGNORECASE)
     haystack = re.sub(
@@ -6502,7 +6524,7 @@ def _reset_gemini_key_pool_state():
         _GEMINI_KEY_POOL_USAGE.clear()
 
 
-def _gemini_key_candidates():
+def _gemini_key_candidates(include_unavailable=False):
     """Return available credential slots in round-robin order."""
     global _GEMINI_KEY_POOL_SIGNATURE, _GEMINI_KEY_POOL_CURSOR
     keys = _configured_gemini_api_keys()
@@ -6521,7 +6543,7 @@ def _gemini_key_candidates():
         return [
             (index + 1, keys[index], signature[index])
             for index in ordered_indexes
-            if signature[index] not in _GEMINI_KEY_POOL_UNAVAILABLE
+            if include_unavailable or signature[index] not in _GEMINI_KEY_POOL_UNAVAILABLE
         ]
 
 
@@ -6565,7 +6587,9 @@ def _call_gemini_parts_json(
     warn_on_failure=True, raise_on_http_error=False, cache_rate_limit=True,
 ):
     """Send one Gemini request through the existing credential pool."""
-    key_candidates = _gemini_key_candidates()
+    # Sweep 12-02: a caller that asks not to cache 429s (the strong-look
+    # backup) must not be blocked by a 429 another caller cached either.
+    key_candidates = _gemini_key_candidates(include_unavailable=not cache_rate_limit)
     if not _configured_gemini_api_keys():
         if warn_on_failure:
             logger.warning(
@@ -7270,7 +7294,9 @@ def _call_deepseek_json(prompt, images, timeout=30):
     if actual_usd is not None:
         _settle_paid_ai_spend(AI_PAID_VISION_RESERVATION_USD, actual_usd)
     text = response_payload["choices"][0]["message"]["content"]
-    return _load_ai_json(text)
+    # Sweep 12-02: null content raised AttributeError past every caller's
+    # except tuple; "" raises JSONDecodeError, which they catch.
+    return _load_ai_json(text or "")
 
 
 def _call_deepseek_text_json(prompt, timeout=15):
@@ -7503,13 +7529,21 @@ def _call_photo_check(prompt, images, timeout=None, hard_stop=None):
             )
         return _deadline_timeout(hard_stop, maximum)
 
+    def as_dict(result):
+        # Sweep 12-02: Gemini JSON mode can wrap the object in a one-item list,
+        # and every caller reads a dict; anything else is no result, so the
+        # other provider still gets its turn.
+        if isinstance(result, list) and len(result) == 1:
+            result = result[0]
+        return result if isinstance(result, dict) else None
+
     if AI_PHOTO_PROVIDER == "deepseek":
         call_timeout = provider_timeout("deepseek")
         if call_timeout is None:
             logger.warning("Run deadline reached before DeepSeek photo check")
             return None
         try:
-            result = _call_deepseek_json(prompt, images, timeout=call_timeout)
+            result = as_dict(_call_deepseek_json(prompt, images, timeout=call_timeout))
             if result is not None:
                 return result
             logger.warning("DeepSeek photo check returned no result; falling back to Gemini")
@@ -7520,7 +7554,7 @@ def _call_photo_check(prompt, images, timeout=None, hard_stop=None):
             logger.warning("Run deadline reached before Gemini photo fallback")
             return None
         try:
-            return _call_gemini_json(prompt, gemini_parts, timeout=call_timeout)
+            return as_dict(_call_gemini_json(prompt, gemini_parts, timeout=call_timeout))
         except (requests.exceptions.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
             logger.warning("Photo check failed (both providers); proceeding without AI result: %s", exc)
             return None
@@ -7530,7 +7564,7 @@ def _call_photo_check(prompt, images, timeout=None, hard_stop=None):
         logger.warning("Run deadline reached before Gemini photo check")
         return None
     try:
-        result = _call_gemini_json(prompt, gemini_parts, timeout=call_timeout)
+        result = as_dict(_call_gemini_json(prompt, gemini_parts, timeout=call_timeout))
         if result is not None:
             return result
         logger.warning("Gemini photo check returned no result; falling back to DeepSeek")
@@ -7541,7 +7575,7 @@ def _call_photo_check(prompt, images, timeout=None, hard_stop=None):
         logger.warning("Run deadline reached before DeepSeek photo fallback")
         return None
     try:
-        return _call_deepseek_json(prompt, images, timeout=call_timeout)
+        return as_dict(_call_deepseek_json(prompt, images, timeout=call_timeout))
     except (requests.exceptions.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
         logger.warning("Photo check failed (both providers); proceeding without AI result: %s", exc)
         return None
@@ -8643,7 +8677,15 @@ def _sane_ai_price(value):
         # string path had the hole.
         raw = str(value).strip()
         negative = raw.startswith("-")
-        cleaned = re.sub(r"[^\d.]", "", raw)
+        # Sweep 12-02: stripping every non-digit glued "150-200" into 150200
+        # and "300,00" into 30000 (fake Steal). Read the first number only (a
+        # range's low end, the conservative resale) and a trailing ",d"/",dd"
+        # as decimals; other commas are thousands separators.
+        first = re.search(r"\d[\d.,]*", raw)
+        cleaned = first.group().rstrip(".,") if first else ""
+        if re.fullmatch(r"\d+,\d{1,2}", cleaned):
+            cleaned = cleaned.replace(",", ".")
+        cleaned = cleaned.replace(",", "")
         if negative:
             cleaned = "-" + cleaned if cleaned else ""
         if not cleaned or cleaned.count(".") > 1:
@@ -8748,8 +8790,9 @@ def is_blocked_by_steal_quality_gate(result, category=None):
     # too low to trust" block below and let an unreliable Steal/Great Deal
     # alert. Normalized once here rather than at each of the 6 comparison
     # sites.
-    price_confidence = (result.get("price_confidence") or "").lower() or None
-    liquidity = (result.get("liquidity") or "").lower() or None
+    # str(): a numeric AI value (0.7) crashed here (sweep 12-02).
+    price_confidence = str(result.get("price_confidence") or "").lower() or None
+    liquidity = str(result.get("liquidity") or "").lower() or None
     brand_tier = result.get("brand_tier")
 
     # COUNTERFEIT/REPLICA - checked before every category-specific bar,

@@ -119,9 +119,9 @@ def test_near_miss_uses_expected_paid_gamecock_bar_and_reason(tmp_path):
     assert sorted(round(m, 3) for m, _ in rep["near"]) == [0.029, 0.071]
 
 
-def test_missing_log_exits_clean(tmp_path, capsys):
+def test_missing_log_fails_loudly(tmp_path, capsys):
     with mock.patch.object(sa, "send") as send:
-        assert sa.main(["--log", str(tmp_path / "nope.jsonl")]) == 0
+        assert sa.main(["--log", str(tmp_path / "nope.jsonl")]) == 1
     send.assert_not_called()
 
 

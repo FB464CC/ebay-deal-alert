@@ -126,16 +126,42 @@ def _resale(d):
     return d.get("vinted_strong_estimated_resale_value") or d.get("estimated_resale_value")
 
 
+def alert_kind(d):
+    """How the owner was pinged, or None. Offer and gift alerts are logged with
+    delivered=False (vinted_fast._finish); a FAST ping can precede a REJECTED row."""
+    if d.get("delivered"):
+        return "alerted"
+    if d.get("verdict") == "OFFER_ALERTED":
+        return "offer"
+    if d.get("verdict") == "ALERTED":
+        return "gift"
+    if d.get("vinted_instant_alerted"):
+        return "fast"
+    return None
+
+
+def same_item(p, d):
+    """Item id / URL when both sides have one; else title, also with the brand tag
+    the fast lane prepends stripped ('Ermenegildo Zegna Polo' logged, 'Polo' bought)."""
+    for k in ("item_id", "url"):
+        if p.get(k) and d.get(k):
+            return p[k] == d[k]
+    if similar(p["title"], d["title"]):
+        return True
+    t, b = f" {norm(d['title'])} ", norm(_brand(d))
+    i = t.find(f" {b} ") if b else -1
+    return i >= 0 and similar(p["title"], t[i + len(b) + 1:])
+
+
 def label_purchases(purchases, log):
     """Returns label rows: one per non-bundle purchase, plus alerted_not_bought."""
     decisions = []
     for d in log:
         if d.get("type") == "feedback" or not d.get("title"):
             continue
-        try:
-            decisions.append((parse_dt(d["timestamp"]), d))
-        except (KeyError, ValueError):
-            pass
+        ts = parse_dt(d.get("timestamp"))
+        if ts:
+            decisions.append((ts, d))
     used, labels = set(), []
     for p in purchases:
         if p["bundle"]:
@@ -144,9 +170,9 @@ def label_purchases(purchases, log):
         if pd is None:
             continue
         hits = [(i, d) for i, (ts, d) in enumerate(decisions)
-                if pd - WINDOW <= ts <= pd + SLACK and similar(p["title"], d["title"])]
+                if pd - WINDOW <= ts <= pd + SLACK and same_item(p, d)]
         used.update(i for i, _ in hits)
-        alerted = [d for _, d in hits if d.get("delivered")]
+        alerted = [d for _, d in hits if alert_kind(d)]
         if alerted:
             label, d = "alerted_bought", alerted[-1]
         elif hits:
@@ -154,7 +180,8 @@ def label_purchases(purchases, log):
         else:
             label, d = "not_seen_bought", {}
         labels.append({
-            "label": label, "title": p["title"], "date": p["date"], "paid": p["paid"],
+            "label": label, "alert_kind": alert_kind(d), "title": p["title"], "date": p["date"],
+            "paid": p["paid"],
             "refunded": p["refunded"], "verdict": d.get("verdict"), "reason": d.get("reason"),
             "url": d.get("url"), "brand": _brand(d), "piece": piece_of(p["title"]),
             "ai_resale": _resale(d), "expected_paid": d.get("vinted_expected_paid"),
@@ -162,11 +189,12 @@ def label_purchases(purchases, log):
     seen = set()
     for i, (ts, d) in enumerate(decisions):
         key = d.get("item_id") or d["title"]
-        if i in used or not d.get("delivered") or key in seen:
+        if i in used or not alert_kind(d) or key in seen:
             continue
         seen.add(key)
         labels.append({
-            "label": "alerted_not_bought", "title": d["title"], "date": d["timestamp"],
+            "label": "alerted_not_bought", "alert_kind": alert_kind(d), "title": d["title"],
+            "date": d["timestamp"],
             "verdict": d.get("verdict"), "reason": d.get("reason"), "url": d.get("url"),
             "brand": _brand(d), "piece": piece_of(d["title"]), "paid": None,
             "ai_resale": _resale(d),
@@ -180,6 +208,13 @@ def build_report(labels):
         counts[r["label"]] = counts.get(r["label"], 0) + 1
     out = ["# Purchase labels (private)", "", "## Counts"]
     out += [f"- {k}: {v}" for k, v in sorted(counts.items())]
+    kinds = {}
+    for r in labels:
+        if r.get("alert_kind"):
+            k = f"{r['label']} {r['alert_kind']}"
+            kinds[k] = kinds.get(k, 0) + 1
+    out += ["", "## Alerts by kind (alerted = delivered push, offer, gift, fast = instant ping only)"]
+    out += [f"- {k}: {v}" for k, v in sorted(kinds.items())]
     out += ["", "## Misses: rejected_but_bought"]
     for r in labels:
         if r["label"] == "rejected_but_bought":

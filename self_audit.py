@@ -212,8 +212,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     import os
     if not os.path.exists(a.log):
-        print("no log")
-        return 0
+        # 09b-F3: a restore miss used to pass green and skip the digest unseen.
+        print(f"::error::no decision log restored ({a.log}); weekly audit did not run")
+        return 1
     rows = load(a.log, 7)
     rep = analyze(rows)
     body = push_body(rep)

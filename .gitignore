@@ -8,3 +8,8 @@ __pycache__/
 # since the workflow refreshes and recommits it every run. Cheap to
 # re-fetch each run instead; see poll.yml commit-back step.
 ebay_token_cache.json
+# Local-only files (sweep 12-02, 08-F9): never publish with `git add -A`.
+.golf_history_*.jsonl
+golf_models_starter.json
+task.txt
+.claude/
