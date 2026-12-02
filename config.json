@@ -5197,7 +5197,7 @@
     {"query": "velvet brew kylie", "max_price": 35, "background": true},
     {"query": "eilish perfume", "max_price": 35, "background": true},
     {"query": "perfect absolute marc jacobs", "max_price": 70, "background": true},
-    {"query": "t3 curl x", "max_price": 55, "background": true},
+    {"query": "t3 curl x", "max_price": 55, "background": true, "category": "gift"},
     {"query": "seiko", "max_price": 400},
     {"query": "tissot", "max_price": 250},
     {"query": "hamilton watch", "max_price": 250},

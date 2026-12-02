@@ -48,3 +48,19 @@ def test_t3_feed_routes_curl_x_titles_to_the_gift_search(tmp_path):
     assert route("T3 SinglePass Curl X 1.5", price="80.00") is None  # over the list cap
     feeds = [f for f in fast.VINTED_TEXT_FEEDS if f["query"] == "t3 curl x"]
     assert feeds and feeds[0]["background"]  # rides the gift slot: no extra request rate
+
+
+def test_t3_feed_polls_while_fragrance_gifts_stay_paused(tmp_path):
+    # 12-02 bug: VINTED_GIFTS_PAUSED dropped every background feed, T3 included.
+    assert engine._CONFIG.get("VINTED_GIFTS_PAUSED")
+    lane = fast.VintedFastLane(
+        state_path=tmp_path / "state.json",
+        seen_db_path=tmp_path / "seen.db",
+        log_path=tmp_path / "lane.jsonl",
+        main_seen_db_path=tmp_path / "missing-main.db",
+        run_seconds=1,
+    )
+    queries = {search.get("query") for _, search in lane.schedule}
+    assert "t3 curl x" in queries
+    assert not queries & {"ysl libre", "burberry goddess", "delina exclusif"}
+    assert any(s.get("id") == "vinted-gift-t3-curl-x" for s in lane.searches)
