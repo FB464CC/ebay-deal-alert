@@ -2102,7 +2102,21 @@ def fetch_vinted_item_page_details(item_url):
         flag = re.search(rf'\\?"{key}\\?":(true|false)', resp.text)
         if flag:
             details[key] = flag.group(1) == "true"
-    gallery_urls = []
+    # Owner 12-02 (11052995990): preloads skipped photo 3, the Eddie Bauer neck
+    # tag on a "Peter Millar" fleece, so the strong look never saw the label.
+    # The gallery <img> tags carry every photo in the seller's order: read
+    # them first and keep the preloads as a fallback.
+    gallery = sorted(
+        (int(n), html.unescape(src))
+        for n, src in re.findall(
+            r'data-testid="item-photo-(\d+)"[^>]*>\s*<img\b[^>]*\bsrc="([^"]+)"', resp.text
+        )
+    )
+    gallery_urls = [
+        src for _n, src in gallery
+        if "images1.vinted.net/" in src and "/f800/" in src
+    ]
+    gallery_urls = list(dict.fromkeys(gallery_urls))
     for tag in re.findall(r"<link\b[^>]*>", resp.text, re.IGNORECASE):
         if not re.search(r'\brel="preload"', tag, re.IGNORECASE):
             continue

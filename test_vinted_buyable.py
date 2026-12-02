@@ -130,3 +130,22 @@ def test_suit_label_short_code_must_sit_beside_the_size():
         assert "suit label is not a 40-44" in (veto(None, _suit_view(tag)) or ""), tag
     for tag in ("42 R Made in U.S.A.", "U.S. 42 R", "42R (U.S.)", "42R Super 120's"):
         assert "suit label" not in (veto(None, _suit_view(tag)) or ""), tag
+
+
+def test_item_page_gallery_reads_every_photo_in_order():
+    # Owner 12-02 (11052995990): page preloaded photos 1 and 4 only; photo 3 was
+    # the Eddie Bauer neck tag, so the strong look never saw it and a fake
+    # "Peter Millar" fleece alerted. The gallery <img> tags list all photos.
+    def photo(n, pid):
+        return (f'<div data-testid="item-photo-{n}"><img src="https://images1.vinted.net/t/{pid}'
+                f'/f800/{pid}.webp?s=x&amp;y=1" alt=""></div>')
+    html = (
+        '<link rel="preload" as="image" href="https://images1.vinted.net/t/a/f800/a.webp?s=x&amp;y=1">'
+        '<link rel="preload" as="image" href="https://images1.vinted.net/t/d/f800/d.webp?s=x&amp;y=1">'
+        + photo(1, "a") + photo(2, "b") + photo(3, "c") + photo(4, "d")
+    )
+    urls = _page(html)["image_urls"]
+    assert [u.split("/f800/")[1][0] for u in urls] == ["a", "b", "c", "d"]
+    assert "&amp;" not in urls[0]
+    # No gallery markup: preload links still work.
+    assert len(_page(html.split("<div")[0])["image_urls"]) == 2
