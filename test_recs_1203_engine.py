@@ -67,3 +67,28 @@ def test_gemini_429_cooldown_expires(monkeypatch):
     assert e._call_gemini_json("p", [], timeout=1000) == {"ok": True}
     assert len(posts) == 2
     e._reset_gemini_key_pool_state()
+
+
+@pytest.mark.parametrize("text", [
+    "I checked for flaws, there are stains on the collar",
+    "Checked for holes and found pit stains under both arms",
+    "examined for damage - sadly coffee stains on front",
+    "inspected for wear: small stains on cuff",
+    "Checked for size accuracy, two small stains on the back",
+    "has stains or other issues, see photos",
+    "inspected for rips, stains on the sleeve",
+])
+def test_stain_boilerplate_does_not_swallow_reports(text):
+    assert e.condition_hard_fail_keyword("polo", text) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Brand: Peter Millar\nStyle: Polo\nSize: L",
+    "Peter Millar Style MS20K01 quarter zip",
+    "Zegna style number 12345",
+    "Loro Piana type: sweater",
+    "Brioni - Style: classic suit",
+    "fits like a Peter Millar medium",
+])
+def test_item_specifics_not_replica(text):
+    assert e._text_safety_hard_fails(text.lower(), title=text) is None

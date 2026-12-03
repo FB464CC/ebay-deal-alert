@@ -407,8 +407,10 @@ def test_closet_gate_shadow_logs_and_lets_the_item_continue(tmp_path, caplog, mo
     conn.close()
     assert reasons == ["stop here"]
     lines = [r.getMessage() for r in caplog.records if "closet-gate shadow" in r.getMessage()]
-    assert lines == ["vinted-fast closet-gate shadow: would hold $20.00 vinted-zegna-hat | "
-                     "Zegna Baseball Cap"]
+    # Owner 12-03 (sweep rec #22): no title in the public log, a salted item hash.
+    assert len(lines) == 1
+    assert lines[0].startswith("vinted-fast closet-gate shadow: would hold $20.00 vinted-zegna-hat #")
+    assert "Cap" not in lines[0]
 
 
 def test_closet_gate_enforced_rejects_with_its_reason(tmp_path, caplog, monkeypatch):

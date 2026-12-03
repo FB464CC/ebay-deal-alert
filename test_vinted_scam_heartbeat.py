@@ -44,8 +44,10 @@ def test_scam_gate_shadow_logs_and_still_alerts(tmp_path, caplog):
     lane._listed_age_m = {"vinted:1": STALE}
     with caplog.at_level("INFO", logger=fast.logger.name):
         assert lane._scam_gate(_polo_result()) is False
-    assert ("vinted-fast scam-gate shadow: would hold $6.86 Polo Ermenegildo Zegna | "
-            "https://www.vinted.com/items/1") in caplog.text
+    # Owner 12-03 (sweep rec #22): the public log carries a salted item hash only.
+    assert ("vinted-fast scam-gate shadow: would hold $6.86 "
+            f"{fast._item_hash('vinted:1')}") in caplog.text
+    assert "Polo" not in caplog.text and "vinted.com" not in caplog.text
 
 
 def test_scam_gate_enforced_holds_full_and_offer(tmp_path, monkeypatch):

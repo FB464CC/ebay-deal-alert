@@ -93,7 +93,9 @@ def test_ten_dollar_zegna_polo_reaches_the_offer_path(tmp_path):
         "Ermenegildo Zegna blue casual golf shirt sleeve polo men's size large cotton",
         10, "golf", "zegna", search_id="vinted-zegna-ten",
     )
-    result.update(_apparel_ai(55), vinted_brand_key="zegna", vinted_strong_estimated_resale_value=35)
+    # Owner 12-03 (sweep rec #1): only Steal / Great Deal at list reach the offer path.
+    result.update(_apparel_ai(55), vinted_brand_key="zegna", vinted_strong_estimated_resale_value=35,
+                  deal_rating="Great Deal")
     lane = _lane(tmp_path)
     conn = engine.init_db(lane.seen_db_path)
     try:

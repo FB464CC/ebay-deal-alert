@@ -201,7 +201,8 @@ def test_seller_title_naming_another_maker_is_rejected_before_ai():
     assert "another maker" in _shape("Peter Millar Fairway Greene golf polo", "Fairway Greene golf polo")
     assert "another maker" in _shape("Peter Millar Callaway rain jacket", "Callaway rain jacket", category="outerwear")
     assert "another maker" in _shape("Peter Millar Nike Dri-Fit polo", "Nike Dri-Fit polo")
-    assert "another maker" in _shape("Zegna The North Face fleece", "The North Face fleece", "zegna", "outerwear")
+    # Review 12-03 (R5): Peter Millar-tagged items only.
+    assert _shape("Zegna The North Face fleece", "The North Face fleece", "zegna", "outerwear") is None
     # The seller names the brand too, or the maker word is part of another word.
     assert _shape("Peter Millar polo not Nike", "Peter Millar polo not Nike") is None
     assert _shape("Peter Millar Peter Miller Callaway collab", "Peter Miller Callaway collab") is None
@@ -223,11 +224,13 @@ def test_other_maker_list_is_a_constant():
 
 # --- #10 Suffolk $100 only on a readable label and not a vest -----------------
 
-def _suffolk(ai, label, summary=""):
-    result = {"listing": {"title": "Peter Millar Suffolk quilted jacket"}, "estimated_resale_value": ai,
+def _suffolk(ai, label, summary="", key="vinted_strong_estimated_resale_value"):
+    """The strong look's cap: it runs after the label is read."""
+    result = {"listing": {"title": "Peter Millar Suffolk quilted jacket"}, key: ai,
+              "vinted_strong_checked": True,
               "vinted_strong_brand_label_visible_and_consistent": label}
-    fast._cap_to_price_table(result, "estimated_resale_value", summary)
-    return result["estimated_resale_value"]
+    fast._cap_to_price_table(result, key, summary)
+    return result[key]
 
 
 def test_suffolk_raised_only_with_a_label_and_sleeves():
@@ -238,6 +241,27 @@ def test_suffolk_raised_only_with_a_label_and_sleeves():
     assert _suffolk(140, None) == 100  # still capped
     assert _suffolk(12, True, "sleeveless quilted vest, label visible") == 12
     assert _suffolk(12, True, "navy quilted gilet") == 12
+
+
+def test_suffolk_first_look_raise_is_provisional():
+    # Review 12-03 (R2): the first look runs before any label is read.
+    first = {"listing": {"title": "Peter Millar Suffolk quilted jacket"}, "estimated_resale_value": 55.0}
+    fast._cap_to_price_table(first, "estimated_resale_value", "navy quilted jacket, crown label")
+    assert first["estimated_resale_value"] == 100
+    vest = {"listing": {"title": "Peter Millar Suffolk quilted jacket"}, "estimated_resale_value": 55.0}
+    fast._cap_to_price_table(vest, "estimated_resale_value", "sleeveless quilted vest")
+    assert vest["estimated_resale_value"] == 55
+
+
+def test_suffolk_through_the_pipeline_is_rated_on_100(tmp_path):
+    # Review 12-03 (R2): $20 list, the AI says $55. On $55 it is a Great Deal,
+    # which #3 rejects for PM before the label is ever read.
+    row, send, _ntfy = _pipe(tmp_path, "Peter Millar Suffolk quilted jacket Size L", 20, "outerwear",
+                             55, 55, strong={"size_on_tag": "L"},
+                             ai={"summary": "Navy quilted jacket with Peter Millar label"})
+    assert row["estimated_resale_value"] == 100
+    assert row["deal_rating"] == "Steal"
+    send.assert_called_once()
 
 
 # --- #11 strong look sees up to 8 photos -------------------------------------
@@ -352,7 +376,7 @@ def test_fast_ping_skips_a_day_old_listing_at_a_tiny_price(tmp_path):
 # --- #22 public log: alerts print no title, reason or URL ---------------------
 
 def _hash(item_id):
-    return "#" + hashlib.sha1(item_id.encode()).hexdigest()[:8]
+    return "#" + hashlib.sha1(f"{engine.NTFY_TOPIC or ''}{item_id}".encode()).hexdigest()[:8]
 
 
 def _log_row(tmp_path, caplog, verdict, delivered=False):
@@ -409,3 +433,132 @@ def test_instant_and_gift_lines_have_no_title(tmp_path, caplog, monkeypatch):
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == fast.logger.name)
     assert f"vinted-fast gift alert: $43 {_hash(listing['itemId'])}" in text
     assert "Towel" not in text
+
+
+# --- review 12-03 (R4-R9) -----------------------------------------------------
+
+def test_gamecocks_pm_keeps_its_great_deal_line(tmp_path):
+    # R4: owner 11-17 "$12 gamecock PM polo" (50% line, $40 value).
+    assert fast._pm_steal_only_reason(
+        {"listing": {"title": "Peter Millar South Carolina Gamecocks polo"},
+         "vinted_brand_key": "peter millar", "deal_rating": "Great Deal"}, "golf") is None
+    row, send, _ntfy = _pipe(tmp_path, "Peter Millar South Carolina Gamecocks Polo Size L", 12, "other",
+                             40, 40, strong={"size_on_tag": "L"})
+    assert row["deal_rating"] == "Great Deal"
+    send.assert_called_once()
+
+
+def test_other_maker_spares_places_colours_and_other_brands():
+    # R5 probe cases.
+    assert "Under Armour" in _shape("Peter Millar Gamecocks Under Armour polo", "Gamecocks Under Armour polo")
+    assert _shape("Peter Millar University of South Carolina Columbia polo",
+                  "University of South Carolina Columbia polo") is None
+    assert _shape("Peter Millar Carolina Columbia polo", "Carolina Columbia polo") is None
+    assert _shape("Peter Millar Crown Sport polo Callaway Gardens logo",
+                  "Crown Sport polo Callaway Gardens logo") is None
+    assert _shape("Peter Millar PM polo Columbia SC Gamecocks", "PM polo Columbia SC Gamecocks") is None
+    assert _shape("Peter Millar Columbia blue polo", "Columbia blue polo") is None
+    assert _shape("Ermenegildo Zegna sweater navy puma-brown", "Ermenegildo sweater navy puma-brown",
+                  "zegna", "knitwear") is None
+    assert _shape("Kiton Napoli shirt Columbia blue", "Napoli shirt Columbia blue", "kiton") is None
+    assert "Columbia" in _shape("Peter Millar Columbia fleece", "Columbia fleece", category="outerwear")
+
+
+def test_shadow_and_timing_lines_carry_only_the_hash(tmp_path, caplog):
+    # R6 (1, 3): scam-gate shadow and the feed timing line.
+    lane = t._lane(tmp_path)
+    listing = {"itemId": "vinted:77", "title": "SECRET Zegna sweater",
+               "itemWebUrl": "https://www.vinted.com/items/77-secret"}
+    lane._listed_age_m = {"vinted:77": 3000}
+    result = {"item_price": 6.0, "listing": listing, "vinted_seller_reviews": 0,
+              "estimated_resale_value": 80.0, "vinted_strong_estimated_resale_value": 80.0,
+              "vinted_expected_paid": 7.0}
+    clock = iter([100.0, 110.0, 130.0, 140.0])
+    lane.clock = lambda: next(clock)
+    with caplog.at_level("INFO", logger=fast.logger.name):
+        assert lane._scam_gate(result) is False
+        lane._watch_alert(listing)
+        lane._update_alert_watch([{"id": 77}])
+        lane._update_alert_watch([])
+        lane._update_alert_watch([])
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == fast.logger.name)
+    assert f"scam-gate shadow: would hold $6.00 {_hash('vinted:77')}" in text
+    assert "timing:" in text and f"{_hash('vinted:77')}" in text.split("timing:")[1]
+    assert "SECRET" not in text and "vinted.com" not in text
+
+
+def test_fast_pinged_item_rejected_later_is_logged_as_public(tmp_path, caplog):
+    # R6 (2): the owner already got the FAST ping, so its REJECTED row is hashed too.
+    lane = t._lane(tmp_path)
+    listing, result = t._apparel_listing_result("SECRET Zegna polo", 9, "golf", "zegna")
+    result.update(verdict="REJECTED", reason="SECRET reason", estimated_resale_value=60)
+    lane._instant_pinged.add(listing["itemId"])
+    with caplog.at_level("INFO", logger=fast.logger.name):
+        lane._log_result(result)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == fast.logger.name)
+    assert f"vinted-fast decision: REJECTED $9.00 vinted-test-apparel {_hash(listing['itemId'])}" in text
+    assert "SECRET" not in text and "vinted.com" not in text
+
+
+def test_item_hash_is_salted_with_the_private_topic(monkeypatch):
+    # R6 (4): an unsalted sha1 of a sequential id reverses by walking ids.
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "private-topic")
+    salted = fast._item_hash("vinted:10973302522")
+    assert salted == "#" + hashlib.sha1(b"private-topicvinted:10973302522").hexdigest()[:8]
+    assert salted != "#" + hashlib.sha1(b"vinted:10973302522").hexdigest()[:8]
+    assert len(salted) == 9
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "")
+    assert fast._item_hash("vinted:1") == "#" + hashlib.sha1(b"vinted:1").hexdigest()[:8]
+
+
+def test_waist_tag_needs_a_summary_that_leads_on_bottoms():
+    # R7 probe cases.
+    assert "trousers/shorts are off" in _tag_view("32/32", "navy wool trousers")
+    assert "trousers" not in _tag_view("16.5 32/33", "blue dress shirt, model wearing grey pants", "Brioni")
+    assert "trousers" not in _tag_view("40", "navy sweater shown with matching pants")
+    assert "trousers" not in _tag_view("34", "polo; the photo shows a mannequin in shorts")
+
+
+def test_xl_dress_shirt_summary_skips_sweaters_and_overshirts():
+    # R8 probe cases.
+    def r(title, summary):
+        return fast._ai_lone_tailoring_reason(summary, "other", {"title": title, "size": "XL"}, "kiton")
+    assert r("Loro Piana sweater", "sweater layered over a button-down shirt") is None
+    assert r("Zegna XL overshirt", "woven shirt jacket") is None
+    assert "XL dress shirt" in r("Kiton shirt", "white dress shirt")
+
+
+def test_marginal_at_list_gets_no_offer_ping(tmp_path):
+    # R9: only Steal / Great Deal at list reach the offer path.
+    _listing, result = t._apparel_listing_result("Canali wool jacket", 115, "outerwear", "canali jacket")
+    result.update(deal_rating="Marginal", vinted_brand_key="canali")
+    lane = t._lane(tmp_path)
+    conn = engine.init_db(lane.seen_db_path)
+    with mock.patch.object(fast, "VINTED_OFFER_BRANDS", frozenset({"canali"})), \
+            mock.patch.object(fast, "_offer_view", return_value=None) as view:
+        assert not lane._try_offer_alert(conn, result, "outerwear", {}, {"query": "x"}, None)
+        view.assert_not_called()
+        result["deal_rating"] = "Great Deal"
+        lane._try_offer_alert(conn, result, "outerwear", {}, {"query": "x"}, None)
+        assert view.called
+    conn.close()
+
+
+def test_offer_alert_carries_the_no_label_note(tmp_path):
+    # R9 (#12): the veto marks the offer view; the offer ping must show the note.
+    lane = t._lane(tmp_path)
+    _listing, result = t._apparel_listing_result("Ermenegildo Zegna wool polo", 14, "golf", "zegna")
+    result.update(estimated_resale_value=60, vinted_conservative_resale_value=60)
+    view = {**result, "item_price": 8.4, "price": 13.0, "vinted_expected_paid": 13.0,
+            "vinted_no_label_note": True}
+    conn = engine.init_db(lane.seen_db_path)
+    fast._offer_slot_open(conn, "Steal")  # creates the offer_alerts table
+    with (
+        mock.patch.object(fast, "_start_sanity",
+                          return_value=mock.Mock(result=mock.Mock(return_value=SANE))),
+        mock.patch.object(lane, "_counter_ceiling", return_value=None),
+        mock.patch.object(fast.VintedFastLane, "_ntfy", return_value=True) as ntfy,
+    ):
+        assert lane._send_offer_alert(conn, result, view, "offer", "golf", {}, {"query": "z"}, None)
+    conn.close()
+    assert "no label in photos" in ntfy.call_args.args[1]

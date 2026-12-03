@@ -4984,8 +4984,11 @@ def _benign_text(text):
 # not a stain report: an "inspected/checked for ... stains" list, "stains, or
 # other issues", "stain placement". Stripped before the keyword match only.
 _STAIN_BOILERPLATE = re.compile(
-    r"\b(?:inspected|checked|examined)\s+for\s+[^.;!?\n]{0,60}?\bstains?\b"
-    r"|\bstains?\s*,?\s*or\s+other\s+issues\b"
+    # Only a bare comma/and/or list of words between "for" and "stains", and
+    # not "stains on/under/..." (that is a real report).
+    r"\b(?:inspected|checked|examined)\s+for\s+(?:[a-z]+(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+))+"
+    r"stains?\b(?!\s+(?:on|under|at|near|in)\b)"
+    r"|,\s*stains?\s*,?\s*or\s+other\s+issues\b"
     r"|\bstain\s+placement\b",
     re.IGNORECASE,
 )
@@ -5873,8 +5876,11 @@ def _replica_comparison_pattern():
             for b in sorted({*GRAB_ON_SIGHT_BRANDS, *STANDARD_BRANDS}, key=len, reverse=True)
         )
         _REPLICA_COMPARISON_RE = re.compile(
-            rf"\b(?:{names})[\s-]*(?:style|type|look[\s-]*alike|esque)\b"
-            rf"|\b(?:similar\s+to|comparable\s+to|alternative\s+to|like\s+a)\s+(?:{names})\b",
+            # Space/hyphen only (no newline or " - "); not item-specifics
+            # ("Style: Polo", "Style MS20K01", "style number").
+            rf"\b(?:{names})(?:[ \t]+|-)(?:style|type|look(?:[ \t]|-)?alike|esque)\b"
+            r"(?!\s*[:#]|\s+(?:number|no\b|code|name)|\s+\S*\d)"
+            rf"|\b(?:similar\s+to|comparable\s+to|alternative\s+to)\s+(?:{names})\b",
             re.IGNORECASE,
         )
     return _REPLICA_COMPARISON_RE
