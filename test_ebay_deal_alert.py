@@ -204,7 +204,7 @@ class RuntimeSearchFocus(unittest.TestCase):
 
     def test_shipped_focus_selects_11_real_enabled_car_searches(self):
         config, enabled = self._shipped_enabled_searches()
-        self.assertEqual(len(enabled), 204)  # owner 12-02: 11 car-* searches; owner 12-02: T3 gift watch; owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+        self.assertEqual(len(enabled), 203)  # owner 12-02: 11 car-* searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
         self.assertEqual(config["FOCUS_SEARCH_IDS"], self.EXPECTED_IDS)
         enabled_by_id = {search["id"]: search for search in enabled}
         self.assertEqual(

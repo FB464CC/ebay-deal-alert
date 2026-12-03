@@ -596,7 +596,7 @@ def test_new_vinted_searches_load_with_required_scope_sizes_and_negatives():
     # Owner (11-03): tops M-XL.
     assert searches["vinted-peter-millar-crown-crafted"]["size"] == ["M", "L", "XL"]
     assert searches["vinted-peter-millar-polo"]["size"] == ["M", "L"]
-    assert len(fast.enabled_vinted_searches()) == 96  # owner 12-02: T3 gift watch; owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+    assert len(fast.enabled_vinted_searches()) == 95  # owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
     # Audit 11-23: Brooks Brothers suit resale is capped at $90 under a $150 floor.
     assert searches["vinted-brooks-brothers"]["enabled"] is False
 
