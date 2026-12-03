@@ -582,7 +582,8 @@ class ExtensionConfigContractTests(unittest.TestCase):
             return search.get("query", "").split(" -", 1)[0].strip()
 
         for category, target_queries in (
-            ("golf-equipment", queries["golf"]),
+            # Owner 12-02: GOLF_QUERIES now carries the car targets.
+            ("car-electronics", queries["golf"]),
             ("poker-chips", queries["poker"]),
         ):
             for query in target_queries:

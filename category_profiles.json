@@ -113,5 +113,46 @@
     "blocked_subtypes": [],
     "price_floor_brands": {},
     "promise_score_signals": {"positive": [], "negative": []}
+  },
+  "car-electronics": {
+    "blocked_brands": ["cobra", "whistler", "rand mcnally", "rand-mcnally"],
+    "blocked_subtypes": [],
+    "price_floor_brands": {},
+    "promise_score_signals": {"positive": [], "negative": []},
+    "_models_note": "Owner 12-02 (carstuff.md, eBay US sold used comps). cap = max all-in (item + shipping + 8% tax). Ordered: first match wins, specific before broad.",
+    "models": [
+      {"key": "escort-max360c-mkii", "label": "Escort MAX 360c MKII", "kind": "radar", "cap": 210, "used_median": 345,
+       "pattern": "\\bescort\\b[^\\n]{0,40}?\\bmax\\s*360\\s*c?\\s*-?\\s*(?:mk\\s*-?\\s*(?:ii|2)|mark\\s*(?:ii|2))\\b"},
+      {"key": "escort-max2", "label": "Escort MAX II", "kind": "radar", "cap": 65, "used_median": 108,
+       "pattern": "\\bescort\\b[^\\n]{0,40}?\\bmax\\s*-?\\s*(?:ii|2)\\b"},
+      {"key": "escort-redline", "label": "Escort Redline (original)", "kind": "radar", "cap": 90, "used_median": 145,
+       "pattern": "\\bescort\\b[^\\n]{0,40}?\\bred\\s*-?\\s*line\\b(?!\\s*-?\\s*(?:ex|360\\s*c?|st)\\b)"},
+      {"key": "uniden-r7", "label": "Uniden R7", "kind": "radar", "cap": 260, "used_median": 430,
+       "pattern": "\\buniden\\b[^\\n]{0,40}?\\br-?7\\b"},
+      {"key": "uniden-r3", "label": "Uniden R3", "kind": "radar", "cap": 135, "used_median": 229,
+       "pattern": "\\buniden\\b[^\\n]{0,40}?\\br-?3\\b"},
+      {"key": "viofo-a229-plus-2ch", "label": "Viofo A229 Plus 2CH", "kind": "dash", "cap": 80, "used_median": 136,
+       "requires_rear_camera": true,
+       "pattern": "\\bviofo\\b[^\\n]{0,40}?\\ba229\\s*-?\\s*plus\\b"},
+      {"key": "viofo-a119-mini-2", "label": "Viofo A119 Mini 2", "kind": "dash", "cap": 45, "used_median": 75,
+       "pattern": "\\bviofo\\b[^\\n]{0,40}?\\ba119\\s*-?\\s*mini\\s*-?\\s*(?:2|ii)\\b"},
+      {"key": "70mai-a500s", "label": "70mai A500S", "kind": "dash", "cap": 25, "used_median": 40,
+       "pattern": "\\b70\\s*mai\\b[^\\n]{0,60}?\\ba500s\\b"},
+      {"key": "garmin-dash-cam-47-57-67w", "label": "Garmin Dash Cam 47/57/67W", "kind": "dash", "cap": 50, "used_median": "60-105",
+       "pattern": "\\bgarmin\\b[^\\n]{0,20}?\\bdash\\s*cam\\s*(?:47|57|67\\s*w)\\b|\\bgarmin\\s*(?:67\\s*w|(?:47|57)\\s*dash\\s*cam)\\b"}
+    ],
+    "_excluded_patterns_note": "Near-names that are NOT a table model. A field matching one never counts as a model match there.",
+    "excluded_patterns": [
+      "\\bred\\s*-?\\s*line\\s*-?\\s*(?:ex|360\\s*c?|st)\\b",
+      "\\bmax\\s*-?\\s*(?:3|iii)\\b",
+      "\\bmax\\s*360\\s*c?\\b(?!\\s*-?\\s*(?:mk\\s*-?\\s*(?:ii|2)|mark\\s*(?:ii|2))\\b)",
+      "\\buniden\\b[^\\n]{0,40}?\\b(?:r-?[124568]|dfr\\s*-?\\s*\\d+|lrd\\s*-?\\s*\\d+)\\b",
+      "\\ba119\\s*-?\\s*(?:v3|pro)\\b",
+      "\\ba119\\s*-?\\s*mini\\b(?!\\s*-?\\s*(?:2|ii)\\b)",
+      "\\ba229\\s*-?\\s*pro\\b",
+      "\\ba229\\b(?!\\s*-?\\s*(?:plus|pro)\\b)",
+      "\\b70\\s*mai\\b[^\\n]{0,60}?\\ba500\\b",
+      "\\bgarmin\\b[^\\n]{0,20}?\\bdash\\s*cam\\s*(?:mini|tandem|live|45|55|65\\s*w)\\b"
+    ]
   }
 }

@@ -1,9 +1,11 @@
 importScripts("url-utils.js");
 
 const ALARM_NAME = "deal-scout-scan";
+// 10: owner 12-02 retired the golf focus; GOLF_QUERIES now carries the car
+//     (radar detector / dash cam) targets that match the focused car-* searches.
 // 8: add generic poker-chip Marketplace targets that route to saved searches.
 // 7: target labels corrected from a stale "+124mi" to the real radius.
-const TARGETS_VERSION = 9;
+const TARGETS_VERSION = 10;
 const RETRY_QUEUE_KEY = "scoutRetryQueue";
 const FAILURE_STATE_KEY = "scoutIngestFailures";
 const MAX_INGEST_ATTEMPTS = 5;
@@ -42,24 +44,16 @@ const GOLF_RADIUS_MILES = Math.round(GOLF_ORIGIN.radius / 1.609344);
 // search makes every listing it finds defer forever with "did not match
 // an enabled saved search" - confirmed live 2026-08-28 by "golf clubs bag"
 // vs the config's "golf bag clubs". Bump TARGETS_VERSION when editing.
+// Owner 12-02: the golf lane is paused and FOCUS_SEARCH_IDS is car-* only, so
+// golf targets would defer forever. The name GOLF_QUERIES is kept so ids,
+// origin, and the migration merge stay unchanged; the contents are the car
+// targets matching car-radar-detector / car-dash-cam. Golf targets were:
+// "golf club set", "complete golf set", "golf irons set", "golf clubs and bag",
+// "full golf set", "complete golf iron set", "golf set", "golf clubs",
+// "callaway golf set", "taylormade golf set", "ping golf set", "cobra golf set".
 const GOLF_QUERIES = [
-  "golf club set",
-  "complete golf set",
-  "golf irons set",
-  "golf clubs and bag",
-  "full golf set",
-  // Added 2026-10-05. These match saved searches that are in the bot's
-  // FOCUS_SEARCH_IDS, so their results can actually be scored; before this the
-  // extension scanned for queries whose only matching search had left focus
-  // ("mens golf clubs", "golf bag clubs", "mens golf set used", "golf clubs
-  // garage") and every listing they found deferred forever.
-  "complete golf iron set",
-  "golf set",
-  "golf clubs",
-  "callaway golf set",
-  "taylormade golf set",
-  "ping golf set",
-  "cobra golf set"
+  "radar detector",
+  "dash cam"
 ];
 
 // Poker chips reuse the proven Columbia metro boundary. There is no explicit

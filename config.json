@@ -5,43 +5,17 @@
   "LOCAL_SEARCH_LON": -81.03,
   "LOCAL_PICKUP_MAX_MILES": 90,
   "FOCUS_SEARCH_IDS": [
-    "golf-golf-club-set",
-    "golf-complete-iron",
-    "golf-golf-clubs",
-    "golf-golf-set",
-    "golf-irons",
-    "golf-complete",
-    "golf-cobra",
-    "golf-callaway",
-    "golf-ping",
-    "golf-taylormade",
-    "golf-taylormade-p790-irons",
-    "golf-taylormade-stealth-irons",
-    "golf-taylormade-sim2-irons",
-    "golf-titleist-t200-irons",
-    "golf-titleist-t100-irons",
-    "golf-ping-g425-irons",
-    "golf-ping-g410-irons",
-    "golf-ping-i210-irons",
-    "golf-ping-i500-irons",
-    "golf-callaway-rogue-st-irons",
-    "golf-callaway-apex-irons",
-    "golf-callaway-paradym-irons",
-    "golf-mizuno-jpx-921-irons",
-    "golf-mizuno-jpx-923-irons",
-    "golf-srixon-zx5-irons",
-    "golf-cobra-ltdx-irons",
-    "golf-callaway-rogue-irons",
-    "golf-callaway-mavrik-irons",
-    "golf-ping-g30-irons",
-    "golf-ping-g400-irons",
-    "golf-cobra-f8-irons",
-    "golf-and-bag",
-    "golf-full",
-    "golf-local-golf-clubs",
-    "golf-local-golf-irons",
-    "golf-local-golf-club-set",
-    "golf-local-iron-set"
+    "car-uniden-r3",
+    "car-uniden-r7",
+    "car-escort-max360c-mkii",
+    "car-escort-max2",
+    "car-escort-redline",
+    "car-viofo-a119-mini-2",
+    "car-viofo-a229-plus",
+    "car-70mai-a500s",
+    "car-garmin-dash-cam",
+    "car-radar-detector",
+    "car-dash-cam"
   ],
   "QUIET_HOURS_START": "23:00",
   "QUIET_HOURS_END": "07:00",
@@ -4548,6 +4522,171 @@
         "46",
         "47"
       ]
+    },
+    {
+      "query": "uniden r3 radar detector -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 135,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-uniden-r3",
+      "category": "car-electronics"
+    },
+    {
+      "query": "uniden r7 radar detector -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 260,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-uniden-r7",
+      "category": "car-electronics"
+    },
+    {
+      "query": "escort max 360c mkii -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 210,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-escort-max360c-mkii",
+      "category": "car-electronics"
+    },
+    {
+      "query": "escort max ii radar detector -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 65,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-escort-max2",
+      "category": "car-electronics"
+    },
+    {
+      "query": "escort redline radar detector -ex -360c -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 90,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-escort-redline",
+      "category": "car-electronics"
+    },
+    {
+      "query": "viofo a119 mini 2 -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 45,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-viofo-a119-mini-2",
+      "category": "car-electronics"
+    },
+    {
+      "query": "viofo a229 plus -pro -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 80,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-viofo-a229-plus",
+      "category": "car-electronics"
+    },
+    {
+      "query": "70mai a500s -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 25,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-70mai-a500s",
+      "category": "car-electronics"
+    },
+    {
+      "query": "garmin dash cam -mini -tandem -live -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 50,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-garmin-dash-cam",
+      "category": "car-electronics"
+    },
+    {
+      "query": "radar detector -cobra -whistler -\"rand mcnally\" -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 135,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-radar-detector",
+      "category": "car-electronics"
+    },
+    {
+      "query": "dash cam -\"for parts\" -\"parts only\" -\"not working\" -broken -untested -\"mount only\" -\"cord only\" -\"case only\" -\"box only\" -\"manual only\" -\"mount for\" -\"cord for\" -\"case for\"",
+      "size": null,
+      "max_price": 80,
+      "enabled": true,
+      "profile": "fast",
+      "platforms": [
+        "shopgoodwill",
+        "facebook",
+        "offerup",
+        "craigslist"
+      ],
+      "id": "car-dash-cam",
+      "category": "car-electronics"
     }
   ],
   "GRAB_ON_SIGHT_BRANDS": [

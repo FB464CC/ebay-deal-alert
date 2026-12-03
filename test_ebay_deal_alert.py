@@ -178,44 +178,19 @@ class CategoryClassification(unittest.TestCase):
 
 
 class RuntimeSearchFocus(unittest.TestCase):
+    # Owner 12-02: the golf focus is retired; the shipped focus is the car lane.
     EXPECTED_IDS = [
-        "golf-golf-club-set",
-        "golf-complete-iron",
-        "golf-golf-clubs",
-        "golf-golf-set",
-        "golf-irons",
-        "golf-complete",
-        "golf-cobra",
-        "golf-callaway",
-        "golf-ping",
-        "golf-taylormade",
-        "golf-taylormade-p790-irons",
-        "golf-taylormade-stealth-irons",
-        "golf-taylormade-sim2-irons",
-        "golf-titleist-t200-irons",
-        "golf-titleist-t100-irons",
-        "golf-ping-g425-irons",
-        "golf-ping-g410-irons",
-        "golf-ping-i210-irons",
-        "golf-ping-i500-irons",
-        "golf-callaway-rogue-st-irons",
-        "golf-callaway-apex-irons",
-        "golf-callaway-paradym-irons",
-        "golf-mizuno-jpx-921-irons",
-        "golf-mizuno-jpx-923-irons",
-        "golf-srixon-zx5-irons",
-        "golf-cobra-ltdx-irons",
-        "golf-callaway-rogue-irons",
-        "golf-callaway-mavrik-irons",
-        "golf-ping-g30-irons",
-        "golf-ping-g400-irons",
-        "golf-cobra-f8-irons",
-        "golf-and-bag",
-        "golf-full",
-        "golf-local-golf-clubs",
-        "golf-local-golf-irons",
-        "golf-local-golf-club-set",
-        "golf-local-iron-set",
+        "car-uniden-r3",
+        "car-uniden-r7",
+        "car-escort-max360c-mkii",
+        "car-escort-max2",
+        "car-escort-redline",
+        "car-viofo-a119-mini-2",
+        "car-viofo-a229-plus",
+        "car-70mai-a500s",
+        "car-garmin-dash-cam",
+        "car-radar-detector",
+        "car-dash-cam",
     ]
 
     @staticmethod
@@ -227,9 +202,9 @@ class RuntimeSearchFocus(unittest.TestCase):
             if search.get("enabled", True)
         ]
 
-    def test_shipped_focus_selects_37_real_enabled_searches(self):
+    def test_shipped_focus_selects_11_real_enabled_car_searches(self):
         config, enabled = self._shipped_enabled_searches()
-        self.assertEqual(len(enabled), 193)  # owner 12-02: T3 gift watch; owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+        self.assertEqual(len(enabled), 204)  # owner 12-02: 11 car-* searches; owner 12-02: T3 gift watch; owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
         self.assertEqual(config["FOCUS_SEARCH_IDS"], self.EXPECTED_IDS)
         enabled_by_id = {search["id"]: search for search in enabled}
         self.assertEqual(
@@ -238,10 +213,11 @@ class RuntimeSearchFocus(unittest.TestCase):
         )
         with mock.patch.object(m, "FOCUS_SEARCH_IDS", config["FOCUS_SEARCH_IDS"]):
             focused = m._focus_filter(enabled)
-        self.assertEqual(len(focused), 37)
+        self.assertEqual(len(focused), 11)
         self.assertEqual({search["id"] for search in focused}, set(self.EXPECTED_IDS))
+        self.assertEqual({search["category"] for search in focused}, {"car-electronics"})
 
-    def test_empty_focus_restores_all_136_enabled_searches(self):
+    def test_empty_focus_restores_all_enabled_searches(self):
         _config, enabled = self._shipped_enabled_searches()
         with mock.patch.object(m, "FOCUS_SEARCH_IDS", []):
             self.assertEqual(m._focus_filter(enabled), enabled)
@@ -257,7 +233,7 @@ class RuntimeSearchFocus(unittest.TestCase):
         self.assertEqual(filtered, searches)
         self.assertIn("matched none", "\n".join(captured.output))
 
-    def test_shopgoodwill_prefetch_queue_drops_from_113_to_focused_33(self):
+    def test_shopgoodwill_prefetch_queue_drops_to_focused_11(self):
         config, _enabled = self._shipped_enabled_searches()
 
         def scheduled_count(focus_ids):
@@ -286,8 +262,8 @@ class RuntimeSearchFocus(unittest.TestCase):
             self.assertEqual(len(health_snapshots), 1)
             return health_snapshots[0]["shopgoodwill"]["scheduled_requests"]
 
-        self.assertEqual(scheduled_count([]), 95)  # owner 11-08 dropped shoe and poker searches
-        self.assertEqual(scheduled_count(config["FOCUS_SEARCH_IDS"]), 33)
+        self.assertEqual(scheduled_count([]), 106)  # owner 11-08 dropped shoe and poker searches; 12-02 +11 car
+        self.assertEqual(scheduled_count(config["FOCUS_SEARCH_IDS"]), 11)
 
 
 class EbayRotationCapacity(unittest.TestCase):
@@ -327,47 +303,33 @@ class EbayRotationCapacity(unittest.TestCase):
             ]
             self.assertLessEqual(max(cyclic_gaps), 2)
 
-    def test_four_local_searches_never_enter_ebay_and_legacy_cadence_is_unchanged(self):
+    def test_local_only_searches_never_enter_ebay_and_focused_cadence_is_every_run(self):
+        # Owner 12-02: the four golf-local rows left focus with the golf lane.
+        # The invariant stays: an ebay:false row never spends Browse quota,
+        # focused or not, and every focused car search is visited every run.
         config = m.load_config()
         enabled = [
             search for search in config["SAVED_SEARCHES"]
             if search.get("enabled", True)
         ]
+        local_ids = {search["id"] for search in enabled if search.get("ebay") is False}
+        self.assertTrue(local_ids, "config should still carry local-only rows")
+        self.assertFalse(
+            local_ids & {search["id"] for search in m._ebay_eligible_searches(enabled)}
+        )
         with mock.patch.object(m, "FOCUS_SEARCH_IDS", config["FOCUS_SEARCH_IDS"]):
             focused = m._focus_filter(enabled)
         eligible = m._ebay_eligible_searches(focused)
-        local_ids = {
-            search["id"] for search in focused if search.get("ebay") is False
-        }
-
-        self.assertEqual(local_ids, {
-            "golf-local-golf-clubs",
-            "golf-local-golf-irons",
-            "golf-local-golf-club-set",
-            "golf-local-iron-set",
-        })
+        self.assertFalse({search["id"] for search in eligible} & local_ids)
         self.assertEqual(
             {search["id"] for search in eligible},
-            set(RuntimeSearchFocus.EXPECTED_IDS[:33]),
+            set(RuntimeSearchFocus.EXPECTED_IDS),
         )
-        cycle = [
-            m._rotating_ebay_batch(eligible, 14, run_number)
-            for run_number in range(33)
-        ]
-        for search in eligible:
-            appearances = [
-                run_number
-                for run_number, batch in enumerate(cycle)
-                if search["query"] in batch
-            ]
-            self.assertEqual(len(appearances), 14)
-            cyclic_gaps = [
-                (
-                    appearances[(index + 1) % len(appearances)] - run_number
-                ) % len(cycle)
-                for index, run_number in enumerate(appearances)
-            ]
-            self.assertLessEqual(max(cyclic_gaps), 3)
+        for run_number in range(11):
+            batch = m._rotating_ebay_batch(
+                eligible, m.EBAY_FAST_SEARCHES_PER_RUN, run_number
+            )
+            self.assertEqual(batch, {search["query"] for search in eligible})
 
     def test_full_official_lane_cycle_never_exceeds_sixteen_search_calls(self):
         config = m.load_config()
@@ -376,47 +338,49 @@ class EbayRotationCapacity(unittest.TestCase):
             for search in config["SAVED_SEARCHES"]
             if search.get("enabled", True)
         ]
+        auction_rows = [
+            {**search, "is_auction_search": True} for search in m.EBAY_AUCTION_SEARCHES
+        ]
         with mock.patch.object(m, "FOCUS_SEARCH_IDS", config["FOCUS_SEARCH_IDS"]):
-            focused = m._focus_filter(enabled)
-        eligible = m._ebay_eligible_searches(focused)
+            focused = m._focus_filter(enabled + auction_rows)
+        stable = [search for search in focused if not search.get("is_auction_search")]
+        auction = [search for search in focused if search.get("is_auction_search")]
+        # The golf auction lane and the golf-only synthetic lanes are dropped
+        # with the golf focus (owner 12-02).
+        self.assertEqual(auction, [])
+        self.assertFalse(m._official_golf_lanes_active(stable))
+        eligible = m._ebay_eligible_searches(stable)
         fast = [search for search in eligible if search.get("profile") == "fast"]
         slow = [search for search in eligible if search.get("profile") != "fast"]
-        auction = [{**m.GOLF_EBAY_AUCTION_SEARCH, "is_auction_search": True}]
-        expected_models = {
-            search["id"]
-            for search in eligible
-            if search["id"] not in m.EBAY_REGULAR_FALLBACK_SEARCH_IDS
-        }
-        appearances = {search_id: [] for search_id in expected_models}
+        self.assertEqual(len(fast), 11)
+        self.assertEqual(slow, [])
 
-        # LCM(21 model searches, 3 fresh, 2 pickup, 11 hidden) is 462.
-        for run_number in range(462):
+        for run_number in range(33):
             plan = m._build_ebay_search_plan(
                 fast,
                 slow,
                 auction,
                 run_number,
-                include_golf_lanes=True,
+                include_golf_lanes=m._official_golf_lanes_active(stable),
             )
             self.assertLessEqual(
                 plan["search_call_count"], m.EBAY_SEARCH_CALLS_PER_RUN_CAP
             )
-            self.assertEqual(plan["search_call_count"], 16)
-            self.assertEqual(len(plan["regular"]), 11)
-            self.assertEqual(len(plan["special"]), 4)
-            self.assertEqual(len(plan["auctions"]), 1)
-            for search in plan["regular"]:
-                appearances[search["id"]].append(run_number)
+            self.assertLessEqual(plan["search_call_count"], 16)
+            self.assertEqual(plan["special"], [])
+            self.assertEqual(plan["auctions"], [])
+            self.assertEqual(
+                {search["id"] for search in plan["regular"]},
+                set(RuntimeSearchFocus.EXPECTED_IDS),
+            )
 
-        self.assertEqual(len(expected_models), 21)
-        self.assertTrue(all(appearances.values()))
-        for search_id, runs in appearances.items():
-            with self.subTest(search_id=search_id):
-                cyclic_gaps = [
-                    (runs[(index + 1) % len(runs)] - run_number) % 462
-                    for index, run_number in enumerate(runs)
-                ]
-                self.assertLessEqual(max(cyclic_gaps), 2)
+        # The cap itself still holds when the golf lanes are switched back on.
+        golf_auction = [{**m.GOLF_EBAY_AUCTION_SEARCH, "is_auction_search": True}]
+        for run_number in range(33):
+            plan = m._build_ebay_search_plan(
+                fast, slow, golf_auction, run_number, include_golf_lanes=True
+            )
+            self.assertLessEqual(plan["search_call_count"], 16)
 
     def test_golf_auction_count_does_not_rotate_away_legacy_auction_lanes(self):
         regular = [
@@ -3204,7 +3168,7 @@ class GolfEquipmentGate(unittest.TestCase):
 
 
 class GolfRampConfiguration(unittest.TestCase):
-    def test_modern_set_ceiling_and_golf_auction_lane_are_active(self):
+    def test_modern_set_ceiling_kept_and_golf_auction_lane_dropped_by_car_focus(self):
         config = m.load_config()
         self.assertEqual(config["GOLF_MODERN_SET_MAX_LANDED_PRICE"], 225)
         self.assertEqual(m.GOLF_MODERN_SET_MAX_LANDED_PRICE, 225)
@@ -3214,7 +3178,8 @@ class GolfRampConfiguration(unittest.TestCase):
         self.assertEqual(m.GOLF_EBAY_AUCTION_SEARCH["max_price"], 400)
         self.assertIn(m.GOLF_EBAY_AUCTION_SEARCH, m.EBAY_AUCTION_SEARCHES)
         self.assertEqual(m.GOLF_EBAY_AUCTION_SEARCH["id"], "golf-irons")
-        self.assertIn("golf-irons", m.FOCUS_SEARCH_IDS)
+        # Owner 12-02: golf lane paused, focus is car-only.
+        self.assertNotIn("golf-irons", m.FOCUS_SEARCH_IDS)
         self.assertEqual(m.GOLF_EBAY_AUCTION_SEARCH["closing_soon_minutes"], 30)
         self.assertEqual(
             m.GOLF_EBAY_AUCTION_SEARCH["contested_closing_soon_minutes"], 30
@@ -3222,7 +3187,8 @@ class GolfRampConfiguration(unittest.TestCase):
 
         auction_row = dict(m.GOLF_EBAY_AUCTION_SEARCH, is_auction_search=True)
         focused = m._focus_filter([*m.SAVED_SEARCHES, auction_row])
-        self.assertIn(auction_row, focused)
+        self.assertNotIn(auction_row, focused)
+        self.assertFalse(m._official_golf_lanes_active(focused))
 
     def test_no_box_set_brand_golf_searches_remain(self):
         # The buyer rejects box-set brands outright, so hunting them wastes the
@@ -9656,7 +9622,7 @@ class RunIntegration(unittest.TestCase):
         config = m.load_config()
         focus_search = dict(next(
             search for search in config["SAVED_SEARCHES"]
-            if search["id"] == "golf-golf-club-set"
+            if search["id"] == "car-uniden-r3"
         ))
         non_focus_search = dict(next(
             search for search in config["SAVED_SEARCHES"]
