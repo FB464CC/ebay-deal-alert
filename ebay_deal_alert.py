@@ -2790,6 +2790,7 @@ ZEGNA_EXCEPTIONAL_KNITWEAR_SIGNALS = re.compile(
 # Config-driven so this can be tuned from future logged evidence without
 # touching any saved search; one full day is the current "new listing" bound.
 STALE_FIXED_PRICE_LISTING_DAYS = int(_CONFIG.get("STALE_FIXED_PRICE_LISTING_DAYS", 1))
+CAR_ELECTRONICS_STALE_DAYS = 7
 # Landed price above which a suit can no longer alert on brand tier alone
 # (see the suit bar's blind-trust branch in
 # is_blocked_by_steal_quality_gate()). Set from the user's own stated
@@ -5419,7 +5420,14 @@ def stale_fixed_price_listing_age_days(result, pending_minutes=0, now=None):
     if not ages:
         return None
     age_days = max(ages)
-    return age_days if age_days >= STALE_FIXED_PRICE_LISTING_DAYS else None
+    # Owner 12-02: car gear is "not in a rush"; a local listing a few days old
+    # is usually still for sale, so it gets a week instead of a day.
+    stale_days = (
+        CAR_ELECTRONICS_STALE_DAYS
+        if result.get("category") == "car-electronics"
+        else STALE_FIXED_PRICE_LISTING_DAYS
+    )
+    return age_days if age_days >= stale_days else None
 
 
 def is_oversized_fitted_shirt(haystack):

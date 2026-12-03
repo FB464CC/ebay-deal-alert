@@ -275,3 +275,15 @@ class Config(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Staleness(unittest.TestCase):
+    """Owner 12-02: car gear waits a week before it counts as stale; others a day."""
+
+    def test_car_listing_stays_fresh_for_a_week(self):
+        day = 24 * 60
+        car = _result("Uniden R3 radar detector", 100)
+        self.assertIsNone(m.stale_fixed_price_listing_age_days(car, pending_minutes=6 * day))
+        self.assertEqual(m.stale_fixed_price_listing_age_days(car, pending_minutes=7 * day), 7)
+        polo = {"listing": {"title": "polo"}, "category": "knitwear"}
+        self.assertEqual(m.stale_fixed_price_listing_age_days(polo, pending_minutes=2 * day), 2)
