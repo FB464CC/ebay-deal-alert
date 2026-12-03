@@ -4980,6 +4980,17 @@ def _benign_text(text):
     return "".join(out)
 
 
+# Owner 12-03 (sweep rec #15): seller boilerplate that merely names stains is
+# not a stain report: an "inspected/checked for ... stains" list, "stains, or
+# other issues", "stain placement". Stripped before the keyword match only.
+_STAIN_BOILERPLATE = re.compile(
+    r"\b(?:inspected|checked|examined)\s+for\s+[^.;!?\n]{0,60}?\bstains?\b"
+    r"|\bstains?\s*,?\s*or\s+other\s+issues\b"
+    r"|\bstain\s+placement\b",
+    re.IGNORECASE,
+)
+
+
 def condition_hard_fail_keyword(title, haystack, category=None):
     """matched_keyword over CONDITION_HARD_FAIL_KEYWORDS, paperwork title-only.
     Negated flaws ("no stains or holes") don't count. Car electronics use only
@@ -4992,7 +5003,7 @@ def condition_hard_fail_keyword(title, haystack, category=None):
     # stains") past 8 words still leaks; extend _FLAW_WORD or the cap if it shows up.
     # Flaws-first alone breaks "No holes rips or stains" (strips "No holes",
     # orphaning the rest), so a keyword must survive both orders to hard-fail.
-    raw = str(haystack or "")
+    raw = _STAIN_BOILERPLATE.sub(" ", str(haystack or ""))
     haystack = _NEGATED_FLAWS.sub(" ", _benign_text(raw))
     keywords = CONDITION_HARD_FAIL_KEYWORDS
     if category == "car-electronics":
@@ -5848,6 +5859,27 @@ _NON_SHIRT_TITLE = re.compile(
 )
 
 
+_REPLICA_COMPARISON_RE = None
+
+
+def _replica_comparison_pattern():
+    """Owner 12-03 (sweep rec #9): "<brand> style/type/look alike" and "similar
+    to <brand>" are comparison wording, not the brand's own item. Built lazily
+    from the configured brands; "<brand> golf-style ..." is not matched."""
+    global _REPLICA_COMPARISON_RE
+    if _REPLICA_COMPARISON_RE is None:
+        names = "|".join(
+            re.escape(b)
+            for b in sorted({*GRAB_ON_SIGHT_BRANDS, *STANDARD_BRANDS}, key=len, reverse=True)
+        )
+        _REPLICA_COMPARISON_RE = re.compile(
+            rf"\b(?:{names})[\s-]*(?:style|type|look[\s-]*alike|esque)\b"
+            rf"|\b(?:similar\s+to|comparable\s+to|alternative\s+to|like\s+a)\s+(?:{names})\b",
+            re.IGNORECASE,
+        )
+    return _REPLICA_COMPARISON_RE
+
+
 def _text_safety_hard_fails(haystack, category=None, title=None):
     """Deterministic, free (no AI call) gender/pet/packaging/counterfeit
     text signals - score_listing()'s "block 0", factored out so other call
@@ -5890,6 +5922,8 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
     ):
         return "button-down/button-up dress shirt not wanted (elite houses and Zegna exempted)"
     counterfeit_hit = COUNTERFEIT_SIGNALS.search(MARGIELA_REPLICA_LINE.sub(" ", text))
+    if not counterfeit_hit:
+        counterfeit_hit = _replica_comparison_pattern().search(text)
     if counterfeit_hit:
         # The word is logged so an audit can spot honest uses ("golf-inspired").
         return f"counterfeit/replica listing language in title/description: {counterfeit_hit.group(0)!r}"
@@ -6665,8 +6699,17 @@ def _make_gemini_inline_part(content, mime_type):
 _GEMINI_KEY_POOL_LOCK = threading.Lock()
 _GEMINI_KEY_POOL_SIGNATURE = ()
 _GEMINI_KEY_POOL_CURSOR = 0
-_GEMINI_KEY_POOL_UNAVAILABLE = set()
+# Owner 12-03 (sweep rec #21): a 429 pauses that key for this many seconds, not
+# the whole run. fingerprint -> time.monotonic() of the last 429.
+GEMINI_429_COOLDOWN_SECONDS = 60
+_GEMINI_KEY_POOL_UNAVAILABLE = {}
 _GEMINI_KEY_POOL_USAGE = {}
+
+
+def _gemini_key_cooling(fingerprint):
+    """True while a key is inside its 429 cooldown (call with the pool lock held)."""
+    hit = _GEMINI_KEY_POOL_UNAVAILABLE.get(fingerprint)
+    return hit is not None and time.monotonic() - hit < GEMINI_429_COOLDOWN_SECONDS
 
 
 def _configured_gemini_api_keys():
@@ -6728,7 +6771,7 @@ def _gemini_key_candidates(include_unavailable=False):
         return [
             (index + 1, keys[index], signature[index])
             for index in ordered_indexes
-            if include_unavailable or signature[index] not in _GEMINI_KEY_POOL_UNAVAILABLE
+            if include_unavailable or not _gemini_key_cooling(signature[index])
         ]
 
 
@@ -6744,7 +6787,7 @@ def _record_gemini_key_outcome(fingerprint, outcome):
             usage["successes"] += 1
         elif outcome == "rate_limited":
             usage["rate_limited"] += 1
-            _GEMINI_KEY_POOL_UNAVAILABLE.add(fingerprint)
+            _GEMINI_KEY_POOL_UNAVAILABLE[fingerprint] = time.monotonic()
 
 
 def _gemini_key_usage_snapshot():
@@ -6758,10 +6801,7 @@ def _gemini_key_usage_snapshot():
                     _gemini_key_fingerprint(key),
                     {"attempts": 0, "successes": 0, "rate_limited": 0},
                 ),
-                "available": (
-                    _gemini_key_fingerprint(key)
-                    not in _GEMINI_KEY_POOL_UNAVAILABLE
-                ),
+                "available": not _gemini_key_cooling(_gemini_key_fingerprint(key)),
             }
             for index, key in enumerate(keys)
         ]
@@ -6799,10 +6839,9 @@ def _call_gemini_parts_json(
         "generationConfig": config,
     }
     # Keep credentials out of the URL so an HTTP exception cannot print a key
-    # in logs. A 429 disables only that credential slot for the rest of this
-    # short-lived process and immediately tries the next slot. State is
-    # deliberately process-local: a new five-minute run probes again after RPM
-    # windows may have recovered. This is operational health tracking, not a
+    # in logs. A 429 pauses only that credential slot for
+    # GEMINI_429_COOLDOWN_SECONDS (rec #21) and immediately tries the next slot.
+    # State is process-local. This is operational health tracking, not a
     # claim that keys from the same project have independent Google quota.
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -8751,6 +8790,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 
 def _telegram_send(text, url=None, image_url=None, silent=False):
+    # Owner 12-03 (sweep rec #22): the public Actions log gets only the first
+    # word (the tier), never the listing title.
     api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
     extra = {"disable_notification": "true"} if silent else {}
     if url:
@@ -8763,13 +8804,13 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
                 "chat_id": TELEGRAM_CHAT_ID, "photo": image_url,
                 "caption": text[:1024], **extra})
             if resp.ok:
-                logger.info("telegram mirror sent (photo): %s", text.partition("\n")[0][:60])
+                logger.info("telegram mirror sent (photo): %s", (text.split() or [""])[0][:12])
                 return
         requests.post(f"{api}/sendMessage", timeout=10, data={
             "chat_id": TELEGRAM_CHAT_ID, "text": text[:4096],
             "link_preview_options": json.dumps({"is_disabled": True}), **extra,
         }).raise_for_status()
-        logger.info("telegram mirror sent (text): %s", text.partition("\n")[0][:60])
+        logger.info("telegram mirror sent (text): %s", (text.split() or [""])[0][:12])
     except requests.exceptions.RequestException as exc:
         # The token sits in the URL, so log only the exception type.
         logger.warning("telegram mirror failed: %s", type(exc).__name__)

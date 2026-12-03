@@ -5,8 +5,10 @@ def row(title):
     return fast._price_table_row({"listing": {"title": title}})
 
 
-def resale(title, ai):
-    result = {"listing": {"title": title}, "estimated_resale_value": ai}
+def resale(title, ai, label=True):
+    # Owner 12-03 (sweep rec #10): Suffolk is raised only on a readable label.
+    result = {"listing": {"title": title}, "estimated_resale_value": ai,
+              "vinted_strong_brand_label_visible_and_consistent": label}
     fast._cap_to_price_table(result, "estimated_resale_value")
     return result["estimated_resale_value"]
 

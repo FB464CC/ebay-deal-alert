@@ -1241,7 +1241,7 @@ def test_peter_millar_ten_dollar_list_at_35_resale_alerts_after_second_look(
 ):
     listing, result = _apparel_listing_result(
         "Peter Millar Crown Crafted Polo Size L",
-        10,
+        8,  # owner 12-03 (sweep rec #3): a PM full alert needs a Steal ($10 is Great)
         "other",
         "peter millar crown crafted -women",
         search_id="vinted-pm-ten-dollar-steal",
@@ -1258,8 +1258,8 @@ def test_peter_millar_ten_dollar_list_at_35_resale_alerts_after_second_look(
     strong.assert_called_once()
     send.assert_called_once()
     assert row["delivered"] is True
-    assert round(row["vinted_expected_paid"], 2) == 10.8
-    assert row["deal_rating"] == "Great Deal"
+    assert round(row["vinted_expected_paid"], 2) == 8.64
+    assert row["deal_rating"] == "Steal"
 
 
 def test_peter_millar_twenty_dollar_list_at_35_resale_does_not_alert(tmp_path):
@@ -1318,7 +1318,7 @@ def test_peter_millar_crown_crafted_cashmere_quarter_zip_alerts(tmp_path):
 def test_vinted_strong_condition_fair_vetoes(tmp_path):
     listing, result = _apparel_listing_result(
         "Peter Millar Crown Crafted Cashmere Quarter Zip",
-        14,  # under half of the $35 quarter-zip value (11-24), so the looks still run
+        8,  # a Steal against the $35 quarter-zip value, so the looks still run (12-03)
         "knitwear",
         "peter millar crown crafted quarter zip",
         search_id="vinted-pm-good-condition",
@@ -1911,8 +1911,9 @@ def _run_offer(tmp_path, price, resale, title="Canali wool jacket", category="ou
 
 
 def test_near_miss_of_any_brand_gets_an_offer_alert_not_a_buy_alert(tmp_path):
-    # Good Deal at list; the ~$83 all-in offer is under 40% of a $210 resale.
-    row, ntfy, send = _run_offer(tmp_path, 115, 210)
+    # Great Deal at list ($124 all-in, under 1.25x the 40% line of a $260
+    # resale, owner 12-03); the ~$83 all-in offer is under 40% of it.
+    row, ntfy, send = _run_offer(tmp_path, 115, 260)
     send.assert_not_called()
     assert row["verdict"] == "OFFER_ALERTED"
     args = ntfy.call_args.args
@@ -1922,21 +1923,21 @@ def test_near_miss_of_any_brand_gets_an_offer_alert_not_a_buy_alert(tmp_path):
 
 def test_offers_only_for_the_top_five_houses(tmp_path):
     # Owner 11-11: a near miss outside LP/BC/Kiton/Brioni/Zegna gets no offer.
-    row, ntfy, send = _run_offer(tmp_path, 115, 210, offer_brands=fast.VINTED_OFFER_BRANDS)
+    row, ntfy, send = _run_offer(tmp_path, 115, 260, offer_brands=fast.VINTED_OFFER_BRANDS)
     send.assert_not_called()
     assert row["verdict"] == "REJECTED"
     assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
     assert fast.VINTED_OFFER_BRANDS == {"brunello cucinelli", "kiton", "loro piana", "brioni", "zegna"}
 
 
-def test_near_miss_that_only_works_at_half_gets_a_message_alert(tmp_path):
+def test_good_deal_near_miss_that_only_works_at_half_gets_no_message_alert(tmp_path):
+    # Owner 12-03 (sweep rec #1): Good Deal at list ($124 of $180) no longer
+    # pings, though a $58 message would clear the bar. The $20 polo below
+    # still gets its message alert.
     row, ntfy, send = _run_offer(tmp_path, 115, 180)
     send.assert_not_called()
-    assert row["verdict"] == "OFFER_ALERTED"
-    args = ntfy.call_args.args
-    assert args[0].startswith("MESSAGE Canali $58 (list $115)")
-    assert '"I can do $58"' in args[1]
-    assert args[2] == "3"
+    assert row["verdict"] == "REJECTED"
+    assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
 
 
 def test_offer_checks_leave_half_the_strong_looks_for_buy_alerts(tmp_path):
@@ -3360,7 +3361,7 @@ def test_luxury_house_without_readable_label_is_vetoed(tmp_path):
 def test_vinted_strong_unavailable_fails_closed_and_logs_code(tmp_path):
     listing, result = _apparel_listing_result(
         "Peter Millar Crown Crafted Cashmere Quarter Zip",
-        14,  # under half of the $35 quarter-zip value (11-24), so the looks still run
+        8,  # a Steal against the $35 quarter-zip value, so the looks still run (12-03)
         "knitwear",
         "peter millar crown crafted quarter zip",
         search_id="vinted-pm-unavailable",
@@ -4224,18 +4225,22 @@ def test_offer_alert_sanity_check_runs_beside_the_strong_look(tmp_path):
 
     def strong(merged, _hard_stop):
         seen.append(sanity_started.wait(2))
-        return _record_mock_strong(lane, merged, _passing_strong_result(resale=210))
+        return _record_mock_strong(lane, merged, _passing_strong_result(resale=300))
 
     with (
         mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "", "OPENROUTER_API_KEY": "test-key"}),
-        mock.patch.object(engine, "check_photos_with_gemini", return_value=_offer_ai(210)),
+        mock.patch.object(engine, "check_photos_with_gemini", return_value=_offer_ai(300)),
         mock.patch.object(engine, "_deepseek_alert_sanity_check", side_effect=sanity) as sanity_mock,
         mock.patch.object(engine, "send_alert"),
         mock.patch.object(fast.VintedFastLane, "_ntfy") as ntfy,
         mock.patch.object(fast, "VINTED_OFFER_BRANDS", frozenset({"canali"})),
         mock.patch.object(lane, "_run_vinted_strong_vision", side_effect=strong),
     ):
-        lane._process_item(conn, None, {}, {"query": result["search_query"]}, None)
+        # Owner 12-03 (sweep rec #1): only a Steal/Great Deal at list reaches the
+        # offer path, so a steal-only search (Great at list) sends it there.
+        lane._process_item(
+            conn, None, {}, {"query": result["search_query"], "steal_only": True}, None
+        )
     conn.close()
     assert seen == [True]
     assert sanity_mock.call_count == 1

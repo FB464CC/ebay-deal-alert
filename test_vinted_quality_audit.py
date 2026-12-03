@@ -40,9 +40,13 @@ def test_eu_us_and_sz_collar_sizes_are_read():
 
 def test_offer_alerts_do_not_buzz_but_still_reach_telegram_silently(tmp_path):
     # Message alerts keep priority 3 and no mirror, as before.
-    for resale, head, priority, silent in ((210, "OFFER", "2", True), (180, "MESSAGE", "3", False)):
+    # Owner 12-03 (sweep recs #1/#2): Great Deal at list, under 1.25x the line.
+    for price, resale, title, category, head, priority, silent in (
+        (115, 260, "Canali wool jacket", "outerwear", "OFFER", "2", True),
+        (20, 45, "Canali polo", "other", "MESSAGE", "3", False),
+    ):
         (tmp_path / head).mkdir()
-        row, ntfy, send = _run_offer(tmp_path / head, 115, resale)
+        row, ntfy, send = _run_offer(tmp_path / head, price, resale, title, category)
         send.assert_not_called()
         assert row["verdict"] == "OFFER_ALERTED"
         assert ntfy.call_args.args[0].startswith(head)

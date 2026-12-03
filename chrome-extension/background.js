@@ -32,7 +32,7 @@ const MAX_ABANDONED_KEYS = 2000;
 // tonight was in this ring) and drops Charlotte/Charleston/Augusta/Greenville
 // entirely. Widen this again only if the user explicitly says they'll drive
 // further - don't re-guess it.
-const GOLF_ORIGIN = { latitude: 34.0007, longitude: -81.0348, radius: 65 };
+const GOLF_ORIGIN = { latitude: 34.00, longitude: -81.03, radius: 65 };
 // The label the user actually reads in the popup must track the radius above.
 // It did not: the radius was corrected 200 -> 65 km for the reason spelled out
 // in the comment above, but the label kept saying "+124mi" (the OLD 200km),

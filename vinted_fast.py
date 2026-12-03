@@ -8,6 +8,7 @@ four-second request floor.
 import argparse
 import base64
 import faulthandler
+import hashlib
 import html
 import json
 import logging
@@ -79,6 +80,11 @@ VINTED_FAST_MAX_AI_CALLS_PER_RUN = max(
 VINTED_STRONG_LOOK_MAX_PER_RUN = max(
     0, int(engine._CONFIG.get("VINTED_STRONG_LOOK_MAX_PER_RUN", 10))
 )
+# Owner 12-03 (sweep rec #11): the strong look stopped at photo 4 while the
+# first look sees them all, so a brand/size tag in a later photo never reached
+# the veto. Same ceiling as _collect_listing_image_urls; the photos are already
+# in the image cache (~$0.0003 and ~0.1 s per extra photo).
+VINTED_STRONG_LOOK_MAX_PHOTOS = 8
 # Audit 11-03: the golf 35 s timeout, tried up to three times plus a 30 s
 # OpenRouter backup, made the $30 Loro Piana alert land 116 s after detection.
 VINTED_STRONG_VISION_TIMEOUT_SECONDS = float(
@@ -228,6 +234,15 @@ _VINTED_ELITE_SHIRT_BRANDS = frozenset(
 # fakes cluster at these houses, so they still need a readable maker label
 # (10-21 dropped that rule for every other brand).
 _VINTED_LABEL_REQUIRED_BRANDS = _VINTED_ELITE_SHIRT_BRANDS | {"zegna"}
+VINTED_NO_LABEL_NOTE_MAX_LIST = 15  # owner 12-03 (sweep rec #12)
+# Owner 12-03 (sweep rec #13): a waist on a tag ("32/32", "W34", bare "32")
+# and a photo summary naming bottoms.
+_TAG_WAIST = re.compile(
+    r"(?<![\d.])(?:2[89]|3\d|4[0-2])\s?[/xX]\s?(?:2[6-9]|3[0-6])(?![\d.])"
+    r"|^\s*(?:w\s?)?(?:2[89]|3\d|4[0-2])\s*$",
+    re.IGNORECASE,
+)
+_VINTED_AI_PANTS = re.compile(r"\b(?:pants|trousers|shorts|jeans|chinos?)\b", re.IGNORECASE)
 # Owner 11-11: 6 of 9 alerts were offers on Brooks Brothers suits and PM
 # vests/sweaters. Offers only for the top five houses; other brands alert
 # only as real steals at list.
@@ -860,6 +875,23 @@ def _offer_slot_open(conn, rating, kind="offer"):
     return used < limit
 
 
+# Owner 12-03 (sweep recs #2, #4): offer pings at 1.25x the steal line or more
+# went 0/79; under it 1/22. Also limits steal-only shoe searches' offer pings.
+VINTED_OFFER_MAX_BAR_RATIO = 1.25
+
+
+def _offer_near_bar(result):
+    """Expected paid at list under 1.25x the steal line, against the same
+    conservative resale (mean of the two looks) the strong-look veto uses."""
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    looks = [engine._sane_ai_price(result.get(key)) for key in (
+        "estimated_resale_value", "vinted_strong_estimated_resale_value")]
+    if paid is None or None in looks:
+        return False
+    conservative = sum(looks) / 2
+    return paid < VINTED_OFFER_MAX_BAR_RATIO * _steal_fraction(result) * conservative
+
+
 def _set_vinted_negotiation_prices(result):
     """Attach the landed price the deal is judged at. Owner (11-02): sellers
     don't reliably accept offers and a real steal is bought at list before
@@ -1017,6 +1049,8 @@ _TITLE_SIZE_FIT = re.compile(rf"\b(?:size|sz)\.?\s*{_FIT_LETTER}\b", re.IGNORECA
 # 50-54 R/L is EU 40-44 (the suit searches accept it), so only 55+ is off.
 _SUIT_CHEST_OFF = re.compile(r"\b(?:3[0-9]|4[5-9]|5[5-9])\s?[RSL]\b")
 _SUIT_CHEST_FIT = re.compile(r"\b(?:4[0-4]|5[0-4])\s?[RSL]\b")
+# A bare EU/IT number on a top's size field or tag ("56", "EU 58", "IT 56").
+_EU_TOP_SIZE = re.compile(r"^\s*(?:(?:eu|it|ita|fr|de|size)\.?\s*)?([4-6]\d)\s*(?:eu|it)?\s*$", re.IGNORECASE)
 _STRAY_PHOTO_SENTENCE = re.compile(
     r"[^.]*\b(?:unrelated|irrelevant|stock|personal)\b[^.]*", re.IGNORECASE
 )
@@ -1158,6 +1192,29 @@ def _wanted_shoes(search, category):
     return bool(category in VINTED_OFF_CATEGORIES and search.get("allow_off_category"))
 
 
+def _item_hash(item_id):
+    """Short public stand-in for an item id in the Actions log (owner 12-03, sweep rec #22)."""
+    return "#" + hashlib.sha1(str(item_id or "").encode()).hexdigest()[:8]
+
+
+def _pm_steal_only_reason(result, category):
+    """Owner 12-03 (sweep rec #3): Peter Millar Great Deal alerts went 0/32,
+    so a PM full alert needs a Steal. Dress shirts keep the Great Deal bar."""
+    if (
+        category not in VINTED_APPAREL_CATEGORIES
+        or result.get("vinted_brand_key") != "peter millar"
+        or result.get("deal_rating") == "Steal"
+    ):
+        return None
+    title = str((result.get("listing") or {}).get("title") or "")
+    if (
+        _DRESS_SHIRT.search(title)
+        and (not _NOT_DRESS_SHIRT.search(title) or _EXPLICIT_DRESS_SHIRT.search(title))
+    ) or _VINTED_AI_WOVEN_SHIRT.search(str(result.get("vinted_ai_summary") or "")):
+        return None
+    return f"Peter Millar full alerts need a Steal: rated {result.get('deal_rating')!r}"
+
+
 def _steal_only_reason(result, search):
     """Owner 11-24, sneakers: "make sure they are real steals not just good
     deals. but if an offer can make it a steal, still ping"."""
@@ -1233,6 +1290,18 @@ def _off_size_reason(listing, category):
         return None
     if size and _SIZE_FIELD_FIT.search(size):
         return None
+    # Owner 12-03 (sweep rec #6): on tops and outerwear an EU 56+ tag is XXL;
+    # 46-54 fits. Not suits (chest), dress shirts (collar), pants or shoes.
+    eu = _EU_TOP_SIZE.match(size)
+    if (
+        eu and int(eu.group(1)) >= 56
+        and category in {"golf", "other", "knitwear", "outerwear"}
+        and not _VINTED_SUIT.search(title)
+        and not _PANTS.search(title)
+        and not (_DRESS_SHIRT.search(title) and (
+            not _NOT_DRESS_SHIRT.search(title) or _EXPLICIT_DRESS_SHIRT.search(title)))
+    ):
+        return f"size {size.strip()} won't fit (EU 56+ is XXL; owner wears M-XL)"
     if _SIZE_FIELD_OFF.search(size):
         return f"size {size.strip()} won't fit (owner wears M-XL)"
     if not _TITLE_SIZE_FIT.search(title) and (
@@ -1602,12 +1671,51 @@ def _ai_mill_label(result):
     return bool(_VINTED_AI_MILL_LABEL.search(text))
 
 
+# Owner 12-03 (sweep rec #8): 18 Peter Millar-tagged pieces in 30 days were
+# another maker's, each costing two AI calls before the strong look caught the
+# label. The seller's own title only (a description's "fits like Nike" is fine).
+_AND = r"\s*(?:&|and)?\s*"  # "Fairway & Greene", "Fairway and Greene", "Fairway Greene"
+VINTED_OTHER_MAKERS = (
+    r"donald\s+ross", r"b\.?\s*draddy", r"criquet", r"fish\s+hippie", rf"fairway{_AND}greene",
+    rf"holderness{_AND}bourne", r"callaway", r"nike", r"foot\s*joy", r"taylor\s*made",
+    r"under\s+armou?r", r"adidas", r"puma", r"greyson", r"johnnie[\s-]*o",
+    # Not the city/university (Gamecocks gear is wanted, owner 11-17).
+    r"columbia(?!\s*,?\s*(?:sc|s\.c\.|south\s+carolina|university))",
+    r"patagonia", r"(?:the\s+)?north\s+face", r"tommy\s+bahama", r"the\s+normal\s+brand",
+    # Golf names from config PASS_BRANDS (score_listing already rejects them
+    # anywhere in title+description; listed so this check stands alone).
+    r"travis\s*mathew", r"greg\s+norman", rf"cutter{_AND}buck", r"glenmuir",
+    rf"lyle{_AND}scott", r"original\s+penguin", r"southern\s+tide", r"vineyard\s+vines",
+    r"carnoustie",
+)
+_VINTED_OTHER_MAKER = re.compile(
+    r"(?<!\w)(?:" + "|".join(VINTED_OTHER_MAKERS) + r")(?!\w)", re.IGNORECASE
+)
+
+
+def _seller_title_other_maker(listing, brand_key):
+    """The maker the seller's own title names, when it isn't the brand key."""
+    if not brand_key:
+        return None
+    seller_title = str(listing.get("sellerTitle") or listing.get("title") or "")
+    found = _VINTED_OTHER_MAKER.search(seller_title)
+    if not found:
+        return None
+    names_brand = brand_key.split()[-1] in seller_title.casefold() or (
+        brand_key == "peter millar" and _VINTED_PM_IN_TITLE.search(seller_title)
+    )
+    return None if names_brand else found.group(0)
+
+
 def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False):
     """Garment types/sizes the owner never buys, judged from the title."""
     title = str(listing.get("title") or "")
     sized = f"{title} {listing.get('size') or ''}"
     if category in VINTED_OFF_CATEGORIES and not wanted_shoes:
         return f"{category} is off (owner 11-11: office wardrobe only)"
+    other_maker = _seller_title_other_maker(listing, brand_key)
+    if other_maker:
+        return f"seller title names another maker: {other_maker}"
     # Owner 11-11: a FAST ping went out for a "Zegna Sport" fleece. Mainline only.
     if brand_key == "zegna" and _VINTED_ZEGNA_DIFFUSION.search(title):
         return "Z Zegna / Zegna Sport diffusion line, mainline Zegna only"
@@ -1694,6 +1802,14 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None):
         and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
     ):
         return "AI photos show an XL polo (owner wears M/L polos)"
+    # Owner 12-03 (sweep rec #14): the XL dress-shirt rule read title words only.
+    if (
+        _VINTED_AI_WOVEN_SHIRT.search(summary)
+        and not _VINTED_POLO.search(summary)
+        and _VINTED_XL.search(sized)
+        and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
+    ):
+        return "AI photos show an XL dress shirt: XL dress shirts won't fit (owner 11-18)"
     if (
         not _shirt_house(brand_key, listing.get("title"))
         and _VINTED_AI_WOVEN_SHIRT.search(summary)
@@ -2646,7 +2762,14 @@ def _cap_to_price_table(result, key, summary="", index=0):
         result[key] = float(row[index])
     title = str((result.get("listing") or {}).get("title") or "")
     # Owner 11-30: Suffolk resale is fixed at the eBay median, up as well as down.
-    if row is not None and index == 0 and result.get(key) is not None and row == VINTED_PRICE_TABLE[("peter millar", "suffolk")]:
+    # Owner 12-03 (sweep rec #10): raised only on a readable label and no vest.
+    if (
+        row is not None and index == 0 and result.get(key) is not None
+        and row == VINTED_PRICE_TABLE[("peter millar", "suffolk")]
+        and result.get("vinted_strong_brand_label_visible_and_consistent") is True
+        and not re.search(r"\b(?:vests?|gilets?|sleeveless)\b",
+                          f"{summary or ''} {result.get('vinted_ai_summary') or ''}", re.IGNORECASE)
+    ):
         result[key] = float(row[0])
     # Owner 11-17: "yes, $12 gamecock PM polo" (M best, L fine); he values one
     # at $40+ used. The one place the table raises an AI number.
@@ -2789,6 +2912,8 @@ def _owner_notes(result):
         notes.append(f"pants waist {waist}: needs tailoring")
     if result.get("vinted_light_damage"):
         notes.append(f"light damage: {result['vinted_light_damage']}")
+    if result.get("vinted_no_label_note"):
+        notes.append("no label in photos")
     grade = result.get("vinted_strong_condition_grade")
     if grade in {"fair", "poor"}:
         flaws = ", ".join(map(str, result.get("vinted_strong_flaws_found") or []))
@@ -3447,7 +3572,7 @@ class VintedFastLane:
         return None
 
     def _run_vinted_strong_vision(self, result, hard_stop):
-        """Run the fail-closed Vinted apparel second look on up to four photos."""
+        """Run the fail-closed Vinted apparel second look on the first look's photos."""
         if self.strong_look_calls >= VINTED_STRONG_LOOK_MAX_PER_RUN:
             return self._strong_look_unavailable(
                 result,
@@ -3465,7 +3590,7 @@ class VintedFastLane:
 
         listing = result.get("listing") or {}
         images = []
-        for image_url in engine._collect_listing_image_urls(listing)[:4]:
+        for image_url in engine._collect_listing_image_urls(listing)[:VINTED_STRONG_LOOK_MAX_PHOTOS]:
             if engine._deadline_timeout(hard_stop, 1) is None:
                 return self._strong_look_unavailable(
                     result, "run deadline reached during image preparation"
@@ -3725,12 +3850,31 @@ class VintedFastLane:
         if result.get("vinted_strong_counterfeit_indicators") is not False:
             reason = result.get("vinted_strong_counterfeit_reason") or "assessment missing"
             return f"counterfeit indicators present or unresolved: {reason}"
+        listing = result.get("listing") or {}
+        label_seen = result.get("vinted_strong_brand_label_visible_and_consistent") is True
+        if result.get("vinted_brand_key") in _VINTED_LABEL_REQUIRED_BRANDS and not label_seen:
+            # Owner 12-03 (sweep rec #12): a kept $7 Zegna polo died here. A
+            # Steal listed at $15 or less alerts with a note instead.
+            list_price = engine._sane_ai_price(
+                (listing.get("price") or {}).get("value") or result.get("item_price")
+            )
+            if (
+                list_price is not None and list_price <= VINTED_NO_LABEL_NOTE_MAX_LIST
+                and result.get("deal_rating") == "Steal"
+            ):
+                result["vinted_no_label_note"] = True
+            else:
+                reason = result.get("vinted_strong_brand_label_reason") or "label not visible"
+                return f"luxury house needs a readable genuine label: {reason}"
+        # Owner 12-03 (sweep rec #7): the fake PM jacket's brand came only from
+        # the seller-picked Vinted tag, with no label in the photos.
         if (
-            result.get("vinted_brand_key") in _VINTED_LABEL_REQUIRED_BRANDS
-            and result.get("vinted_strong_brand_label_visible_and_consistent") is not True
+            result.get("vinted_brand_key") == "peter millar"
+            and not _VINTED_PM_IN_TITLE.search(str(listing.get("sellerTitle") or listing.get("title") or ""))
+            and not label_seen
         ):
             reason = result.get("vinted_strong_brand_label_reason") or "label not visible"
-            return f"luxury house needs a readable genuine label: {reason}"
+            return f"brand only from the seller's Vinted tag and no readable label: {reason}"
         desc = str(result.get("vinted_strong_logo_desc") or "")
         if result.get("vinted_strong_third_party_logo") is True and not _exempt_logo_desc(
             desc, result.get("vinted_brand_key")
@@ -3747,6 +3891,17 @@ class VintedFastLane:
             and (not _VINTED_SUIT_SIZE.search(tag_size) or _TAG_SHORT.search(tag_size))
         ):
             return f"tag size {tag_size}: suit label is not a 40-44 R/L (EU 50-54)"
+        # Owner 12-03 (sweep rec #13): two trouser pings had no listing size and
+        # only a "32/32" waist tag. The photo summary must say pants, so a
+        # shirt tagged "16.5 32/33" still passes.
+        if (
+            tag_size and _TAG_WAIST.search(tag_size)
+            and _VINTED_AI_PANTS.search(str(result.get("vinted_ai_summary") or ""))
+            and not _VINTED_SUIT.search(
+                f"{listing.get('title') or ''} {result.get('vinted_ai_summary') or ''}"
+            )
+        ):
+            return f"tag size {tag_size}: trousers/shorts are off (owner 11-11: doesn't need them)"
         if tag_size:
             # Audit 11-03: 12 of 30 alerts had no size in the title; the tag
             # photo is the only size evidence (a size-40 Canali got pinged).
@@ -3812,6 +3967,9 @@ class VintedFastLane:
             and not crown
         ):
             return False
+        # Owner 12-03 (sweep rec #1): Good Deal / Fair at list went 0/49 as offers.
+        if result.get("deal_rating") in {"Good Deal", "Fair"}:
+            return False
         title = str((result.get("listing") or {}).get("title") or "")
         top = category in VINTED_PRICE_TABLE_CATEGORIES and not _BOTTOMS.search(title)
         min_list = VINTED_OFFER_MIN_LIST_TOPS if top else VINTED_OFFER_MIN_LIST
@@ -3846,6 +4004,8 @@ class VintedFastLane:
                     return False
                 view = _offer_view(result, fraction)
             if result.get("vinted_strong_checked") is True and not self._strong_look_veto_reason(view):
+                if not _offer_near_bar(result):
+                    return False
                 return self._send_offer_alert(
                     conn, result, view, kind, category, ai_result, search, hard_stop,
                     sanity_future,
@@ -3924,8 +4084,8 @@ class VintedFastLane:
         )
         conn.commit()
         logger.info(
-            "vinted-fast %s alert: $%g of $%g %s | %s",
-            kind, view["item_price"], result["item_price"], brand, title,
+            "vinted-fast %s alert: $%g of $%g %s %s",
+            kind, view["item_price"], result["item_price"], brand, _item_hash(listing.get("itemId")),
         )
         return True
 
@@ -3951,6 +4111,17 @@ class VintedFastLane:
         if (
             age_days is not None and age_days <= VINTED_FRESH_ACCOUNT_DAYS
             and price is not None and price >= VINTED_FRESH_ACCOUNT_MIN_PRICE
+        ):
+            return False
+        # Owner 12-03 (sweep rec #18): the 11-29 scam polos were FAST pings on
+        # listings ~2.5 days old at a tiny price. No seller lookup yet, so age
+        # and price only; the full check (and its scam gate) still runs.
+        age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
+        row = _price_table_row(result)
+        resale = row[0] if row is not None else floor
+        if (
+            age_m is not None and age_m >= VINTED_SCAM_STALE_MINUTES
+            and price is not None and price < resale * VINTED_SCAM_GATE_FRACTION
         ):
             return False
         pm_top = (
@@ -4011,7 +4182,7 @@ class VintedFastLane:
             + "".join(f"\n{note}" for note in _owner_notes(result))
             + (f"\n{_ship_note(listing)}" if _ship_note(listing) else "")
         )
-        logger.info("vinted-fast instant alert: $%g %s | %s", price, brand, title)
+        logger.info("vinted-fast instant alert: $%g %s %s", price, brand, _item_hash(listing.get("itemId")))
         self._ntfy(
             # iOS push cuts long bodies, so size goes in the title.
             f"FAST {brand} ${price:g}"
@@ -4062,7 +4233,7 @@ class VintedFastLane:
             self._finish(conn, result, item_id, fingerprint, total_price, seller_reason)
             return
         all_in = (price * 1.05 + 0.70 + postage) * (1 + engine.SALES_TAX_RATE)
-        logger.info("vinted-fast gift alert: $%g | %s", price, title)
+        logger.info("vinted-fast gift alert: $%g %s", price, _item_hash(item_id))
         if t3:
             reviews = stats.get("feedback_count")
             note = ("T3 Curl X Christmas watch: true steal (eBay used ~$68, new ~$85). "
@@ -4468,15 +4639,26 @@ class VintedFastLane:
     def _log_result(self, result, *, delivered=False, delivery_error=None):
         result["vinted_fast_lane"] = True
         listing = result.get("listing") or {}
-        logger.info(
-            "vinted-fast decision: %s $%.2f %s | %s | %s | %s",
-            "ALERTED" if delivered else result.get("verdict"),
-            float(result.get("item_price") or 0),
-            result.get("search_id"),
-            listing.get("title"),
-            result.get("reason") or "",
-            listing.get("itemWebUrl") or "",
-        )
+        verdict = "ALERTED" if delivered else result.get("verdict")
+        # Owner 12-03 (sweep rec #22): the Actions log is public, so a live
+        # alert shows no title, reason or URL; the jsonl log keeps the full row.
+        public = verdict in {"ALERTED", "OFFER_ALERTED"}
+        where = _item_hash(listing.get("itemId")) if public else listing.get("itemWebUrl") or ""
+        if public:
+            logger.info(
+                "vinted-fast decision: %s $%.2f %s %s",
+                verdict, float(result.get("item_price") or 0), result.get("search_id"), where,
+            )
+        else:
+            logger.info(
+                "vinted-fast decision: %s $%.2f %s | %s | %s | %s",
+                verdict,
+                float(result.get("item_price") or 0),
+                result.get("search_id"),
+                listing.get("title"),
+                result.get("reason") or "",
+                where,
+            )
         # Owner 11-09: audit the AI's retail/resale numbers against real comps.
         values = {
             key: result.get(key)
@@ -4494,7 +4676,7 @@ class VintedFastLane:
         if first_seen is not None:
             values["seen_s"] = round(self.clock() - first_seen)
         if values:
-            logger.info("vinted-fast values: %s | %s", listing.get("itemWebUrl") or "", values)
+            logger.info("vinted-fast values: %s | %s", where, values)
         return engine.append_alert_log(
             result,
             delivered=delivered,
@@ -5456,6 +5638,7 @@ class VintedFastLane:
             _vinted_fragrance_bar_reason(result, category)
             or _vinted_watch_bar_reason(result, category)
             or _vinted_apparel_bar_reason(result, category)
+            or _pm_steal_only_reason(result, category)
             or _steal_only_size_reason(result, search)
             or _steal_only_reason(result, search)
         )
