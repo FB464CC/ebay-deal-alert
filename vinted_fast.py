@@ -734,7 +734,7 @@ def _brand_all_in_cap(result):
     if result.get("category") not in {"knitwear", "other"}:
         return None
     return VINTED_MAX_ALL_IN_BY_BRAND.get(result.get("vinted_brand_key"))
-_VINTED_FULL_FLOOR_BRANDS = frozenset({"brooks brothers"})
+_VINTED_FULL_FLOOR_BRANDS = frozenset({"brooks brothers", "hickey freeman"})
 
 
 VINTED_HAT_RESALE_FLOOR = 15
@@ -755,6 +755,7 @@ _VINTED_BRAND_DISPLAY_NAMES = {
     "peter millar": "Peter Millar",
     "canali": "Canali",
     "brooks brothers": "Brooks Brothers",
+    "hickey freeman": "Hickey Freeman",
     "e. marinella": "E. Marinella",
     "marinella": "E. Marinella",
     "g/fore": "G/Fore",
@@ -1330,6 +1331,36 @@ def _off_size_reason(listing, category):
     return None
 
 
+# Owner 12-06: Hickey Freeman suits in Loro Piana cloth, "only 42, and 42L
+# probably", under $100 all-in. EU 52 is the same size; shorts stay out.
+HICKEY_SUIT_MAX_ALL_IN = 100.0
+_SUIT_42 = re.compile(
+    r"(?<![\d.$])(?:42|(?:(?:eu|it)\s?)?52)\s?-?(?:r|l|rg|reg(?:ular)?|long)?\b"
+    r"(?![\s/-]?(?:s|short|c|corto|xl|x-?long)\b)",
+    re.IGNORECASE,
+)
+
+
+def _hickey_suit_reason(listing):
+    title = str(listing.get("title") or "")
+    size = str(listing.get("size") or "")
+    if not _VINTED_SUIT.search(title) or not re.search(r"loro\s*piana", title, re.IGNORECASE):
+        return "Hickey Freeman: only full suits in Loro Piana cloth"
+    # The size field wins; a title only counts when the field names no suit size.
+    if not _SUIT_42.search(size if re.search(r"\d{2}", size) else title):
+        return "Hickey Freeman suit is not a 42R/42L"
+    return None
+
+
+def _is_wanted_hickey_suit(result):
+    paid = engine._sane_ai_price(result.get("price"))
+    return (
+        result.get("vinted_brand_key") == "hickey freeman"
+        and paid is not None and paid <= HICKEY_SUIT_MAX_ALL_IN
+        and _hickey_suit_reason(result.get("listing") or {}) is None
+    )
+
+
 def _is_kiton_shirt_in_size(result):
     """Owner 12-06: a $39 Kiton dress shirt in 16.5 died as a 'Good Deal' (40% off)
     and sold within hours. Kiton shirts in the owner's collar may alert there."""
@@ -1344,7 +1375,9 @@ def _is_kiton_shirt_in_size(result):
 
 
 def _steal_gate_reason(result, category):
-    """The engine's gate; an in-size Kiton shirt's Good Deal counts as a Great Deal."""
+    """The engine's gate; the owner's named exceptions skip only its rating bar."""
+    if _is_wanted_hickey_suit(result):
+        result = {**result, "deal_rating": "Steal"}
     if result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result):
         result = {**result, "deal_rating": "Great Deal"}
     return engine.is_blocked_by_steal_quality_gate(result, category=category)
@@ -1390,7 +1423,7 @@ def _vinted_apparel_bar_reason(result, category):
         )
     if result.get("deal_rating") not in {"Steal", "Great Deal"} and not (
         result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result)
-    ):
+    ) and not _is_wanted_hickey_suit(result):
         return (
             "vinted menswear bar: deal_rating "
             f"{result.get('deal_rating')!r} below Great Deal"
@@ -1789,6 +1822,10 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if _VINTED_POLO.search(title) and _VINTED_XL.search(sized):
         return "XL polo (owner wears M/L polos)"
+    if brand_key == "hickey freeman":
+        hickey = _hickey_suit_reason(listing)
+        if hickey:
+            return hickey
     lone = [m.group(0) for m in _VINTED_LONE_TAILORING.finditer(title)]
     if _VINTED_SUIT.search(title):
         # 11-12: "double breasted suit" is a suit; the photo check still
@@ -2616,6 +2653,9 @@ VINTED_PRICE_TABLE = {
     ("kiton", "cashmere"): (200, 2000),
     ("kiton", "sweater"): (130, 1200),
     ("brooks brothers", "suit"): (90, 900),
+    # 12-06: the second look's own number for a 42L in Loro Piana cloth; the
+    # first look said $350, pricing it as a Loro Piana suit. No sold data yet.
+    ("hickey freeman", "suit"): (125, 1500),
     ("canali", "suit"): (140, 1900),
     ("zegna", "suit"): (160, 3000),
     ("brioni", "suit"): (275, 6000),
@@ -2626,6 +2666,7 @@ _PRICE_TABLE_BRANDS = (
     ("kiton", r"\bkiton"), ("brioni", r"\bbrioni"), ("zegna", r"\bzegna"),
     ("canali", r"\bcanali"), ("isaia", r"\bisaia"),
     ("tom ford", r"tom\s*ford"), ("brooks brothers", r"brooks\s*bro"),
+    ("hickey freeman", r"hickey[\s-]*freeman"),
     ("allen edmonds", r"allen\s*edmonds?"), ("common projects", r"common\s*projects?"),
     ("hermes", r"herm[eè]s"),
 )
@@ -2794,6 +2835,8 @@ def _is_gamecocks(result, summary=""):
 def _steal_fraction(result):
     if _is_kiton_shirt_in_size(result):
         return 0.65  # about $48 all-in on the $75 table value
+    if _is_wanted_hickey_suit(result):
+        return 0.8  # $100 all-in on the $125 table value
     return 0.5 if _is_gamecocks(result) else 0.4
 
 
@@ -3957,6 +4000,12 @@ class VintedFastLane:
             and (not _VINTED_SUIT_SIZE.search(tag_size) or _TAG_SHORT.search(tag_size))
         ):
             return f"tag size {tag_size}: suit label is not a 40-44 R/L (EU 50-54)"
+        if (
+            tag_size and re.search(r"\d", tag_size)
+            and result.get("vinted_brand_key") == "hickey freeman"
+            and not _SUIT_42.search(tag_size)
+        ):
+            return f"tag size {tag_size}: Hickey Freeman suit is not a 42R/42L"
         # Owner 12-03 (sweep rec #13): two trouser pings had no listing size and
         # only a "32/32" waist tag. The photo summary must say pants, so a
         # shirt tagged "16.5 32/33" still passes.

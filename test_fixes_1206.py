@@ -114,3 +114,36 @@ def test_kiton_shirts_in_the_owners_collar_alert_as_good_deals():
     assert "below Great Deal" in _kiton_blocked(title="Brioni dress shirt size 16.5")
     assert "below Great Deal" in _kiton_blocked(rating="Fair")
     assert "exceeds 65%" in _kiton_blocked(paid=52)
+
+
+def _hickey(title="Hickey Freeman Madison 42L Navy Pinstripe Loro Piana Suit", size="42L", paid=97.15, tag=None):
+    r = _kiton(title=title, size=size, paid=paid, rating="Fair")
+    r.update(estimated_resale_value=350, vinted_strong_estimated_resale_value=125, discount_pct=22,
+             search_query='"loro piana" -women', vinted_strong_size_on_tag=tag,
+             vinted_ai_summary="Two-piece suit, jacket and trousers")
+    fast._cap_to_price_table(r, "estimated_resale_value")
+    return r
+
+
+def _hickey_blocked(**kwargs):
+    r = _hickey(**kwargs)
+    return (fast._menswear_shape_reason(r["listing"], r["vinted_brand_key"], "other")
+            or fast._vinted_apparel_bar_reason(r, "other") or fast._steal_gate_reason(r, "other")
+            or fast.VintedFastLane._strong_look_veto_reason(None, r))
+
+
+def test_hickey_freeman_loro_piana_suits_alert_only_in_42():
+    r = _hickey()
+    assert r["vinted_brand_key"] == "hickey freeman" and r["estimated_resale_value"] == 125
+    assert _hickey_blocked() is None
+    assert _hickey_blocked(title="Hickey Freeman Addison Loro Piana Tasmanian Super 150s Wool Suit", size="42R", paid=69) is None
+    assert _hickey_blocked(size="52R") is None
+    assert _hickey_blocked(tag="42 L") is None
+    for size in ("44R", "40R", "42S", "42 Short", "41R"):
+        assert "not a 42R/42L" in _hickey_blocked(size=size), size
+    assert "not a 42R/42L" in _hickey_blocked(tag="44R")
+    assert "below Great Deal" in _hickey_blocked(paid=101)
+    # No blazers (owner 12-06), no other cloth.
+    assert "only full suits" in _hickey_blocked(title="Hickey Freeman Loro Piana 100% Cashmere 42R Tan Blazer")
+    assert "lone blazer" in _hickey_blocked(title="Hickey Freeman Loro Piana Suit Jacket Mens 42 Blue Wool")
+    assert "only full suits" in _hickey_blocked(title="Hickey Freeman navy suit 42R")
