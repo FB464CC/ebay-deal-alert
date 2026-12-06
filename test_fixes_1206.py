@@ -73,3 +73,11 @@ def test_poll_lane_starts_its_next_run():
     assert "gh workflow run poll.yml" in chain["steps"][0]["run"]
     assert flow["permissions"]["actions"] == "write"
     assert flow["concurrency"]["cancel-in-progress"] is False
+
+
+def test_parfums_bags_never_reach_the_menswear_alerts():
+    # Owner 12-06: a $45 "Ermenegildo Zegna Parfums" gift-with-purchase duffel alerted.
+    for title in ("Ermenegildo Zegna Parfums black weekender duffel bag.", "Tom Ford perfumes", "Zegna colognes"):
+        reason = fast._menswear_shape_reason({"title": title}, "ermenegildo zegna", "other")
+        assert reason == "fragrance/beauty/packaging item in a menswear search", title
+        assert fast._VINTED_INSTANT_SKIP_WORDS.search(title), title

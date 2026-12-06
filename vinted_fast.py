@@ -344,7 +344,7 @@ _VINTED_AI_WOVEN_SHIRT = re.compile(
 # and makeup never belong to a menswear search.
 _VINTED_BEAUTY = re.compile(
     r"\b\d+(?:\.\d+)?\s?ml\b|\b\d(?:\.\d)?\s?(?:fl\.?\s?)?oz\b"
-    r"|\b(?:edp|edt|eau|parfum|perfume|cologne|fragrances?|tobacco\s+vanill[ae]"
+    r"|\b(?:edp|edt|eau|parfums?|perfumes?|colognes?|fragrances?|tobacco\s+vanill[ae]"
     # Audit 11-17: "Ombré" with the accent, and more Tom Ford scents, each
     # spent a photo check in the Tom Ford clothing feed.
     r"|lost\s+cherry|oud\s+wood|ombr[eé]\s+leather|bitter\s+peach|f\w*ing\s+fabulous"
@@ -593,7 +593,7 @@ _VINTED_FRAGRANCE_USED_SUMMARY = re.compile(
 _VINTED_INSTANT_SKIP_WORDS = re.compile(
     r"\b(?:ties?|necktie|bow|belts?|wallet|case|bags?|totes?|handbags?|purses?|backpacks?"
     r"|sunglass(?:es)?|glasses|frames?"
-    r"|perfume|cologne|fragrance|parfum|eau|ml|candle|lip|balm|socks?|cufflinks?"
+    r"|perfumes?|colognes?|fragrances?|parfums?|eau|ml|candle|lip|balm|socks?|cufflinks?"
     # Tom Ford "Ombre Leather" is a fragrance (production, 10-30/10-31).
     r"|ombr[eé]|oud|edp|edt|minis?|spray|tester"
     r"|moth|cedar\s?wood|hanger|scarf|hat|cap|beanie|pocket square|keychain|card holder|box|dust ?bag"
