@@ -259,7 +259,7 @@ class Config(unittest.TestCase):
             self.assertEqual(row["profile"], "fast")
             self.assertNotIn("ebay", search)
             self.assertEqual(
-                set(row["platforms"]), {"shopgoodwill", "facebook", "offerup", "craigslist"}
+                set(row["platforms"]), {"facebook", "craigslist"}
             )
         self.assertEqual(by_id["car-radar-detector"]["max_price"], 135)
         self.assertEqual(by_id["car-dash-cam"]["max_price"], 80)

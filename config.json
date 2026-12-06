@@ -4536,9 +4536,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-uniden-r3",
@@ -4551,9 +4549,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-uniden-r7",
@@ -4566,9 +4562,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-escort-max360c-mkii",
@@ -4581,9 +4575,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-escort-max2",
@@ -4596,9 +4588,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-escort-redline",
@@ -4611,9 +4601,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-viofo-a119-mini-2",
@@ -4626,9 +4614,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-viofo-a229-plus",
@@ -4641,9 +4627,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-70mai-a500s",
@@ -4656,9 +4640,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-garmin-dash-cam",
@@ -4671,9 +4653,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-radar-detector",
@@ -4686,9 +4666,7 @@
       "enabled": true,
       "profile": "fast",
       "platforms": [
-        "shopgoodwill",
         "facebook",
-        "offerup",
         "craigslist"
       ],
       "id": "car-dash-cam",

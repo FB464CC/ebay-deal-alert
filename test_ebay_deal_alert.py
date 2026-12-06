@@ -233,7 +233,7 @@ class RuntimeSearchFocus(unittest.TestCase):
         self.assertEqual(filtered, searches)
         self.assertIn("matched none", "\n".join(captured.output))
 
-    def test_shopgoodwill_prefetch_queue_drops_to_focused_11(self):
+    def test_shopgoodwill_prefetch_queue_is_empty_under_car_focus(self):
         config, _enabled = self._shipped_enabled_searches()
 
         def scheduled_count(focus_ids):
@@ -262,8 +262,8 @@ class RuntimeSearchFocus(unittest.TestCase):
             self.assertEqual(len(health_snapshots), 1)
             return health_snapshots[0]["shopgoodwill"]["scheduled_requests"]
 
-        self.assertEqual(scheduled_count([]), 106)  # owner 11-08 dropped shoe and poker searches; 12-02 +11 car
-        self.assertEqual(scheduled_count(config["FOCUS_SEARCH_IDS"]), 11)
+        self.assertEqual(scheduled_count([]), 95)  # owner 11-08 dropped shoe and poker searches; 12-06 car searches off ShopGoodwill/OfferUp
+        self.assertEqual(scheduled_count(config["FOCUS_SEARCH_IDS"]), 0)
 
 
 class EbayRotationCapacity(unittest.TestCase):
