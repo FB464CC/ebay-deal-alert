@@ -2875,14 +2875,25 @@ def _price_table_ceiling_reason(result, category):
 # Owner 11-20: light damage (minor wear, tiny spot, small smudge, light pilling,
 # faint mark) is a note; holes, tears, rips, broken zips, missing buttons, moth,
 # heavy/large/obvious flaws, and unqualified stains/fading still block.
+# Owner 12-06: ONE missing button or snap is a note too (a $25 Zegna 16.5 shirt
+# died over a cuff button); "buttons" or a counted/every button still blocks.
 _DAMAGE_NEGATED = re.compile(
-    r"\b(?:no|without|free\s+of|not\s+any)\s+(?:(?:any|visible|obvious|major|noticeable|signs?\s+of)\s+)*"
+    r"\b(?:no|without|free\s+of|not\s+any)\s+(?:(?:any|other|further|visible|obvious|major|noticeable|signs?\s+of)\s+)*"
     r"[a-z]+(?:\s*(?:,\s*(?:or|and|nor)?|/|\bor\b|\band\b|\bnor\b)\s*"
     r"(?:(?:any|visible|obvious|major|noticeable)\s+)*[a-z]+)*",
     re.IGNORECASE,
 )
 _DAMAGE_HARD = re.compile(
     r"\b(?:holes?|tears?|torn|rips?|ripped|broken|missing|moth\w*|burns?|bleach\w*)\b",
+    re.IGNORECASE,
+)
+_BUTTON_SPOT = (
+    r"(?:(?:small|single|spare|top|bottom|front|back|left|right|inner|interior|collar|cuff"
+    r"|sleeve|pocket|placket)\s+)*(?:button\s+snap|snap\s+button|button|snap)\b"
+)
+_ONE_MISSING_BUTTON = re.compile(
+    rf"\bmissing\s+(?:(?:a|an|one|1|the|its)\s+)?{_BUTTON_SPOT}"
+    rf"|(?<!every )(?<!each )\b(?:(?:a|an|one|1|the)\s+)?{_BUTTON_SPOT}\s+(?:(?:is|was)\s+)?missing\b",
     re.IGNORECASE,
 )
 # Only counts inside a flaw clause ("size Large" is not damage).
@@ -2912,8 +2923,9 @@ _DAMAGE_LIGHT = re.compile(
 def _light_damage_only(text):
     """True when every flaw the AI named is qualified as light and none is
     real damage; unclear or empty text fails closed (blocks)."""
+    text = _ONE_MISSING_BUTTON.sub("blemish", _DAMAGE_NEGATED.sub(" ", str(text or "")))
     clauses = [
-        c for c in re.split(r"[.;,:]|\b(?:and|but|with|plus)\b", _DAMAGE_NEGATED.sub(" ", str(text or "")))
+        c for c in re.split(r"[.;,:]|\b(?:and|but|with|plus)\b", text)
         if _DAMAGE_WORD.search(c) or _DAMAGE_SOFT.search(c) or _DAMAGE_HARD.search(c)
     ]
     return bool(clauses) and all(
@@ -3208,8 +3220,13 @@ def _names_own_mark(desc, brand_key):
         return True
     # Sweep 12-02: "Peter Millar logo on left chest" vetoed a PM shirt. A clause
     # that opens with the brand counts when nothing else is named in it (no
-    # other capitalised name, no second logo/text/crest).
-    lead = re.match(rf"\s*(?:the\s+|a\s+)?{brand}\b(.*)", desc, re.IGNORECASE | re.DOTALL)
+    # other capitalised name, no second logo/text/crest). 12-06: plain describing
+    # words may come first ("Reflective Peter Millar flag logo" was vetoed).
+    lead = re.match(
+        rf"\s*(?:(?:the|a|an|small|tiny|large|subtle|tonal|reflective|embroidered|printed"
+        rf"|stitched|raised|rubber|metal|silver|gold|white|black|navy|blue|gr[ae]y)\s+)*{brand}\b(.*)",
+        desc, re.IGNORECASE | re.DOTALL,
+    )
     return bool(lead) and not re.search(r"\b[A-Z]", lead.group(1)) and len(re.findall(
         r"\b(?:logos?|text|crests?|emblems?|badges?|patch(?:es)?|marks?|wordmarks?|letters?)\b",
         lead.group(1), re.IGNORECASE,
@@ -3320,6 +3337,7 @@ class VintedFastLane:
         self._last_request_started = None
         self._summary_started = None
         self._instant_pinged = set()
+        self._instant_held = set()
         self._followed_up = set()
         # Sweep 12-02: item ids whose verdict a transient failure cost, and tries used.
         self._retry_due = set()
@@ -4140,17 +4158,6 @@ class VintedFastLane:
             and price is not None and price >= VINTED_FRESH_ACCOUNT_MIN_PRICE
         ):
             return False
-        # Owner 12-03 (sweep rec #18): the 11-29 scam polos were FAST pings on
-        # listings ~2.5 days old at a tiny price. No seller lookup yet, so age
-        # and price only; the full check (and its scam gate) still runs.
-        age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
-        row = _price_table_row(result)
-        resale = row[0] if row is not None else floor
-        if (
-            age_m is not None and age_m >= VINTED_SCAM_STALE_MINUTES
-            and price is not None and price < resale * VINTED_SCAM_GATE_FRACTION
-        ):
-            return False
         pm_top = (
             result.get("vinted_brand_key") == "peter millar"
             # The brand tag alone is seller-picked: a Greg Norman shirt
@@ -4191,6 +4198,25 @@ class VintedFastLane:
             return False
         cap = _brand_all_in_cap({**result, "category": category})
         if cap is not None and (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE) > cap:
+            return False
+        # Owner 12-03 (sweep rec #18): the 11-29 scam polos were FAST pings on
+        # listings ~2.5 days old at a tiny price. No seller lookup yet, so age
+        # and price only; the full check (and its scam gate) still runs.
+        # 12-06: last, so each logged hold is a ping that would have gone out.
+        age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
+        row = _price_table_row(result)
+        resale = row[0] if row is not None else floor
+        if (
+            age_m is not None and age_m >= VINTED_SCAM_STALE_MINUTES
+            and price < resale * VINTED_SCAM_GATE_FRACTION
+        ):
+            result["vinted_instant_held"] = True
+            if listing.get("itemId") not in self._instant_held:  # feed peeks repeat
+                self._instant_held.add(listing.get("itemId"))
+                logger.info(
+                    "vinted-fast instant held: $%g %s, listed %.0f min ago %s",
+                    price, brand, age_m, _item_hash(listing.get("itemId")),
+                )
             return False
         result["vinted_instant_alerted"] = True
         self._instant_pinged.add(listing.get("itemId"))
@@ -4316,6 +4342,7 @@ class VintedFastLane:
         age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
         if not _scam_gate_holds(reviews, age_m, view):
             return False
+        result["vinted_scam_gate_match"] = True
         if VINTED_SCAM_GATE_ENFORCE:
             return True
         logger.info(
@@ -4702,7 +4729,7 @@ class VintedFastLane:
         first_seen = getattr(self, "_first_seen", {}).get(listing.get("itemId"))
         age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
         if age_m is not None:
-            values["age_m"] = age_m
+            values["age_m"] = result["vinted_listing_age_m"] = age_m
         if first_seen is not None:
             values["seen_s"] = round(self.clock() - first_seen)
         if values:
@@ -5539,6 +5566,7 @@ class VintedFastLane:
                     stats, item_id, listing.get("title"), result.get("vinted_brand_key")
                 )
                 if seller_reason and not VINTED_CLOSET_GATE_ENFORCE:
+                    result["vinted_closet_gate_match"] = True
                     logger.info(
                         "vinted-fast closet-gate shadow: would hold $%.2f %s %s",
                         item_price, result.get("search_id"), _item_hash(item_id),

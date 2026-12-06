@@ -13,8 +13,9 @@ on:
     # (see README) since GitHub's own scheduler just won't hit it.
     # Owner, 10-26: every 15 min. eBay/GW produced zero alerts worth having
     # in a month while Vinted (its own always-on lane) has the real steals.
-    # Cadence now comes from the outside pinger + the gate job below; this
-    # hourly cron is only the fallback if that pinger dies.
+    # 12-06: the outside pinger died 10-29 and this cron lands 6-12 h apart,
+    # so each run now starts the next one (chain job at the bottom). The cron
+    # only restarts a broken chain.
     - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
@@ -35,10 +36,9 @@ permissions:
   actions: write
 
 jobs:
-  # An outside pinger (owner's token, not in this repo) dispatches this
-  # every 5 min. Owner wants 15 (10-26), so dispatches only run in the first
-  # 5 minutes of each quarter hour: a 5-min cadence lands there exactly once
-  # per 15. Scheduled runs always go, so the cron still covers a dead pinger.
+  # If the owner's outside pinger (every 5 min) ever comes back, its dispatches
+  # only poll in the first 5 minutes of each quarter hour (owner 10-26: every
+  # 15 min). Scheduled runs and the chain's force=true always go.
   gate:
     runs-on: ubuntu-latest
     outputs:
@@ -317,3 +317,24 @@ jobs:
         env:
           HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
         run: curl -fsS -m 10 --retry 5 "${{ secrets.HEALTHCHECKS_PING_URL }}/fail"
+
+  # Waits for the next quarter hour, then starts the next run. The concurrency
+  # group allows one running and one pending run, so chains can't multiply.
+  # always(): a failed or skipped poll must not end the chain. To stop the
+  # lane, disable the workflow.
+  chain:
+    needs: [gate, poll]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Start the next run at the next quarter hour
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep $(( 900 - $(date -u +%s) % 900 ))
+          for attempt in 1 2 3; do
+            gh workflow run poll.yml --repo "$GITHUB_REPOSITORY" --ref main -f force=true && exit 0
+            sleep 20
+          done
+          exit 1

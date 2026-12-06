@@ -10148,6 +10148,13 @@ def append_alert_log(
         "vinted_fast_lane",
         # The weekly digest counts FAST pings from the lane log.
         "vinted_instant_alerted",
+        # 12-06: what the scam (#17) and closet (#19) gate decisions need.
+        "vinted_instant_held",
+        "vinted_seller_reviews",
+        "vinted_seller_note",
+        "vinted_listing_age_m",
+        "vinted_scam_gate_match",
+        "vinted_closet_gate_match",
         "vinted_photo_ai_checked",
         "vinted_strict_apparel",
         "vinted_brand",
