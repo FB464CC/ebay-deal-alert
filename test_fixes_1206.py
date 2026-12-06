@@ -81,3 +81,36 @@ def test_parfums_bags_never_reach_the_menswear_alerts():
         reason = fast._menswear_shape_reason({"title": title}, "ermenegildo zegna", "other")
         assert reason == "fragrance/beauty/packaging item in a menswear search", title
         assert fast._VINTED_INSTANT_SKIP_WORDS.search(title), title
+
+
+def _kiton(title="Kiton  plaid dress shirt size 16.5", size="16.5 in", paid=44.98, rating="Good Deal"):
+    r = {"listing": {"title": title, "size": size, "price": {"value": 39}}, "item_price": 39,
+         "category": "other", "deal_rating": rating, "discount_pct": 40, "price_confidence": "medium",
+         "liquidity": "medium", "brand_tier": "grab_on_sight", "damage_found": False,
+         "counterfeit_suspected": False, "vinted_photo_ai_checked": True, "vinted_price_table": True,
+         "estimated_resale_value": 75, "price": paid, "vinted_expected_paid": paid,
+         "vinted_strong_checked": True, "vinted_strong_label_other_brand": False,
+         "vinted_strong_counterfeit_indicators": False,
+         "vinted_strong_brand_label_visible_and_consistent": True,
+         "vinted_strong_condition_grade": "excellent", "vinted_strong_flaws_found": [],
+         "vinted_strong_estimated_resale_value": 75}
+    fast._vinted_brand_and_floor(r)
+    return r
+
+
+def _kiton_blocked(**kwargs):
+    r = _kiton(**kwargs)
+    return (fast._vinted_apparel_bar_reason(r, "other") or fast._steal_gate_reason(r, "other")
+            or fast.VintedFastLane._strong_look_veto_reason(None, r))
+
+
+def test_kiton_shirts_in_the_owners_collar_alert_as_good_deals():
+    # Owner 12-06: the $39 one (40% off) was blocked and sold within hours.
+    assert _kiton_blocked() is None
+    assert _kiton_blocked(title="Kiton shirt 42/16.5", size="L") is None
+    # Anything else keeps the old bar.
+    assert "below Great Deal" in _kiton_blocked(title="Kiton dress shirt", size="L")
+    assert "below Great Deal" in _kiton_blocked(title="Kiton polo shirt size 16.5")
+    assert "below Great Deal" in _kiton_blocked(title="Brioni dress shirt size 16.5")
+    assert "below Great Deal" in _kiton_blocked(rating="Fair")
+    assert "exceeds 65%" in _kiton_blocked(paid=52)

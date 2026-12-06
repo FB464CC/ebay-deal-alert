@@ -1330,6 +1330,26 @@ def _off_size_reason(listing, category):
     return None
 
 
+def _is_kiton_shirt_in_size(result):
+    """Owner 12-06: a $39 Kiton dress shirt in 16.5 died as a 'Good Deal' (40% off)
+    and sold within hours. Kiton shirts in the owner's collar may alert there."""
+    listing = result.get("listing") or {}
+    title = str(listing.get("title") or "")
+    return (
+        result.get("vinted_brand_key") == "kiton"
+        and _collar_size(listing) == 16.5
+        and bool(_DRESS_SHIRT.search(title))
+        and (not _NOT_DRESS_SHIRT.search(title) or bool(_EXPLICIT_DRESS_SHIRT.search(title)))
+    )
+
+
+def _steal_gate_reason(result, category):
+    """The engine's gate; an in-size Kiton shirt's Good Deal counts as a Great Deal."""
+    if result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result):
+        result = {**result, "deal_rating": "Great Deal"}
+    return engine.is_blocked_by_steal_quality_gate(result, category=category)
+
+
 def _vinted_apparel_bar_reason(result, category):
     """Cheap-photo requirements that must pass before the strong look."""
     if category not in VINTED_APPAREL_CATEGORIES:
@@ -1368,7 +1388,9 @@ def _vinted_apparel_bar_reason(result, category):
             f"trousers/shorts worth ${resale:g}, under the "
             f"${VINTED_BOTTOMS_MIN_RESALE:g} megasteal bar"
         )
-    if result.get("deal_rating") not in {"Steal", "Great Deal"}:
+    if result.get("deal_rating") not in {"Steal", "Great Deal"} and not (
+        result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result)
+    ):
         return (
             "vinted menswear bar: deal_rating "
             f"{result.get('deal_rating')!r} below Great Deal"
@@ -2770,6 +2792,8 @@ def _is_gamecocks(result, summary=""):
 
 
 def _steal_fraction(result):
+    if _is_kiton_shirt_in_size(result):
+        return 0.65  # about $48 all-in on the $75 table value
     return 0.5 if _is_gamecocks(result) else 0.4
 
 
@@ -5711,9 +5735,7 @@ class VintedFastLane:
                 verdict=offer_verdict(),
             )
             return
-        gate_reason = engine.is_blocked_by_steal_quality_gate(
-            result, category=category
-        )
+        gate_reason = _steal_gate_reason(result, category)
         if gate_reason:
             self._finish(
                 conn,
