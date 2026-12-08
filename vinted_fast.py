@@ -287,9 +287,41 @@ _VINTED_LONE_TAILORING = re.compile(
     r"|jacket[\s-]+only|suit[\s-]+(?:jackets?|coats?|pants|trousers|vests?|separates?))\b"
     # Live audit 10-26: "Zegna Double Breasted Jacket, 42R" / "pin stripe jacket".
     r"|\b(?:double|single)[\s-]?breasted\b|\bpin[\s-]?stripe\s+jackets?\b"
-    r"|\bjackets?\b.{0,40}\b(?:3[6-9]|4\d|5[0-6])\s?(?:r|l|s|reg|regular|long|short)\b",
+    r"|\bjackets?\b.{0,40}\b(?:3[6-9]|4\d|5[0-6])\s?(?:r|l|s|reg|regular|long|short)\b"
+    # 12-08: "Zegna Su Misura Metal Button Jacket" (made to measure) was a blazer.
+    r"|\bsu[\s-]?misura\b(?!.*\b(?:leather|suede|shearling|bomber|down|quilted)\b).*\bjackets?\b",
     re.IGNORECASE,
 )
+# A drop code ("7 R 54", "54 R 7", "7-50 C", "Drop 7") is only on tailoring labels;
+# overcoats and leather jackets carry a plain "44R" and are not matched.
+_TAG_DROP = re.compile(
+    r"\bdrop\b|(?<!\d)[4-8]\s*[-/]?\s*[rlcs]\s*[-/]?\s*(?:4[4-9]|5\d|6[0-2])(?!\d)"
+    r"|(?<!\d)[4-8]\s*-\s*(?:4[4-9]|5\d|6[0-2])\s*[rlcs]\b"
+    r"|(?<!\d)(?:4[4-9]|5\d|6[0-2])\s*[-/]?\s*[rlcs]\s*[-/]?\s*[4-8](?!\d)",
+    re.IGNORECASE,
+)
+# "Pairs well with grey pants" is styling advice, not pants in the sale.
+_PANTS_STYLING = re.compile(
+    r"\b(?:pairs?|paired|wear|worn|goes|go|looks?)\b[^.;,\n]{0,30}\bwith\b[^.;\n]{0,40}",
+    re.IGNORECASE,
+)
+
+
+def _says_full_suit(listing):
+    """The seller's words put trousers in the sale (they may not be in the photos)."""
+    title = str(listing.get("title") or "")
+    text = str(listing.get("description") or "")
+    if _VINTED_SUIT.search(title):
+        return True
+    if _VINTED_AI_NO_PANTS.search(text) or re.search(r"\b(?:jacket|blazer)\s+only\b", text, re.IGNORECASE):
+        return False
+    text = f"{title}. {_PANTS_STYLING.sub(' ', text)}"
+    return bool(_VINTED_AI_FULL_SUIT.search(text) or re.search(
+        r"\b(?:full|complete|wool|navy|gr[ae]y|black|blue|this|a)\s+suit\b(?!\s*(?:jackets?|coats?|blazers?|separates?))",
+        text, re.IGNORECASE,
+    ))
+
+
 _VINTED_SUIT = re.compile(
     r"(?<!track )(?<!sweat )(?<!swim )(?<!rain )\b(?:suits?|tuxedos?)\b", re.IGNORECASE
 )
@@ -3255,7 +3287,8 @@ def _vinted_strong_prompt(result, brand):
         '"condition_grade": string, "flaws_found": [string], '
         '"premium_desirable_piece": bool, "premium_reason": string, '
         '"estimated_resale_value": number|null, "size_on_tag": string|null, '
-        '"third_party_logo_found": bool, "logo_desc": string}. '
+        '"third_party_logo_found": bool, "logo_desc": string, '
+        '"tailored_jacket_no_trousers_in_photos": bool}. '
         "third_party_logo_found is true for ANY embroidered or printed logo, text, "
         "crest, or emblem on the outside of the garment (check chest, sleeves, "
         "collar, back) that is not the maker's own mark: a golf course, country "
@@ -3294,7 +3327,14 @@ def _vinted_strong_prompt(result, brand):
         "retail/MSRP or an optimistic asking price. size_on_tag is the readable tagged "
         "size copied exactly with every letter and code printed beside it (e.g. "
         "'50 C', '7-50 C Drop 7', '42R', 'EU 52 L'), otherwise null. Never infer "
-        "unreadable tag text."
+        "unreadable tag text. tailored_jacket_no_trousers_in_photos is judged from the "
+        "photos only, ignoring the title and description: true when the item "
+        "is a blazer, sport coat, or suit jacket (notched or peaked lapels, buttoned "
+        "front, structured shoulders) and no photo shows matching trousers. "
+        "It is false for a full suit, and false for casual or outdoor jackets and coats: bomber, "
+        "field, quilted, down, rain, denim, leather, suede, shearling, fleece or "
+        "zip-front jackets, overshirts, overcoats, topcoats, pea coats, trench coats, "
+        "and any knitwear."
     )
 
 
@@ -3894,6 +3934,9 @@ class VintedFastLane:
             "third_party_logo_found"
         )
         result["vinted_strong_logo_desc"] = _one_line(strong_result.get("logo_desc"))
+        result["vinted_strong_lone_tailoring"] = strong_result.get(
+            "tailored_jacket_no_trousers_in_photos"
+        )
         size_on_tag = strong_result.get("size_on_tag")
         result["vinted_strong_size_on_tag"] = (
             _one_line(size_on_tag)
@@ -4054,6 +4097,16 @@ class VintedFastLane:
             # checked logos, so one model's miss shipped the alert.
             return f"third-party logo on garment: {desc or 'no detail'}"
         tag_size = result.get("vinted_strong_size_on_tag")
+        # Owner 12-08: a Zegna blazer titled "Metal Button Jacket" alerted; the word
+        # checks need "blazer". A listing whose words promise trousers keeps its own
+        # rules, since they may be past the fourth photo.
+        if not _says_full_suit(listing):
+            if result.get("vinted_strong_lone_tailoring") is True:
+                return "photos show a lone blazer/suit jacket, full suits only"
+            if tag_size and _TAG_DROP.search(tag_size) and re.search(
+                r"\bjackets?\b", str(listing.get("title") or ""), re.IGNORECASE
+            ):
+                return f"tag size {tag_size} is a suit-jacket size: lone blazer, full suits only"
         # Owner 11-20: typed "40R", label "7-50 C Drop 7" (a 40 short) - bought
         # and cancelled. On a suit the label outranks the typed size.
         if (

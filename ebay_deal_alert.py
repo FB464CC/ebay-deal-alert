@@ -10186,6 +10186,7 @@ def append_alert_log(
         "vinted_strong_raw_resale",
         "vinted_price_table",
         "vinted_strong_size_on_tag",
+        "vinted_strong_lone_tailoring",
         "vinted_conservative_resale_value",
         "vinted_conservative_discount_pct",
         "jev_would_skip",

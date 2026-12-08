@@ -296,3 +296,40 @@ def test_small_repeated_cuts_add_up(tmp_path):
         price *= 0.9
     assert judged >= 8
     conn.close()
+
+
+# Owner 12-08: "Zegna Su Misura Metal Button Jacket" (a blazer, tag "7 R 54") alerted.
+def _tailoring_veto(title, lone=None, tag=None, description=""):
+    return str(fast.VintedFastLane._strong_look_veto_reason(None, {
+        "listing": {"title": title, "size": "L", "description": description},
+        "category": "other", "deal_rating": "Steal",
+        "vinted_strong_checked": True, "vinted_strong_counterfeit_indicators": False,
+        "vinted_strong_brand_label_visible_and_consistent": True, "vinted_brand_key": "zegna",
+        "vinted_strong_lone_tailoring": lone, "vinted_strong_size_on_tag": tag,
+        "vinted_strong_condition_grade": "good",
+    }))
+
+
+def test_blazer_called_a_jacket_is_blocked():
+    title = "Ermenegildo Zegna Su Misura Metal Button Jacket Men's Custom Fit Navy Blue"
+    assert "lone blazer" in fast._menswear_shape_reason({"title": title, "size": "XL"}, "zegna")
+    assert "lone blazer" in _tailoring_veto("Zegna Metal Button Jacket", lone=True)
+    for tag in ("7 R 54", "54 R 7", "7-50 C", "52 Drop 7", "54R7"):
+        assert "lone blazer" in _tailoring_veto("Zegna navy jacket", tag=tag), tag
+
+
+def test_real_jackets_and_full_suits_still_pass_the_blazer_rule():
+    for tag in ("XL 54", "L / 52", "44R", "52", "L", "6 / 52", None):
+        assert "lone blazer" not in _tailoring_veto("Zegna wool bomber jacket", lone=False, tag=tag), tag
+    assert "lone blazer" not in _tailoring_veto("Zegna navy suit 42R", lone=True, tag="7 R 52")
+    for title in ("Zegna Su Misura suede jacket", "Zegna Su Misura navy suit 42R", "Zegna wool bomber jacket"):
+        assert fast._menswear_shape_reason({"title": title, "size": "L"}, "zegna") is None, title
+
+
+def test_suit_trousers_named_only_in_the_description():
+    for text in ("Matching trousers included, 34 waist, see last photo", "Jacket 42R. Pants 34x32. Worn twice.",
+                 "Two piece, great shape", "Pants waist 35 inseam 31", "Navy suit, worn once with a tie. Pants hemmed."):
+        assert "lone blazer" not in _tailoring_veto("Zegna wool 42R", lone=True, description=text), text
+    for text in ("", "Navy wool, great condition", "Jacket only, no pants", "Looks great with grey dress pants or jeans",
+                 "Pairs well with trousers.", "Suit jacket, pants not included", "Wool suit jacket"):
+        assert "lone blazer" in _tailoring_veto("Zegna wool 42R", lone=True, description=text), text
