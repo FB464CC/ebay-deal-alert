@@ -4851,7 +4851,7 @@ class VintedFastLane:
             values["age_m"] = result["vinted_listing_age_m"] = age_m
         if first_seen is not None:
             values["seen_s"] = round(self.clock() - first_seen)
-            values["feed"] = getattr(self, "_first_feed", {}).get(item_id)
+            values["feed"] = getattr(self, "_first_feed", {}).get(listing.get("itemId"))
         if values:
             logger.info("vinted-fast values: %s | %s", where, values)
         return engine.append_alert_log(

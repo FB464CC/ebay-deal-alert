@@ -105,3 +105,13 @@ def test_suits_stop_at_43_and_canali_proposta_is_out():
     assert reason("Canali Milano 2-Piece Suit", "54")
     assert reason("Canali Milano Pinstripe 2-Piece Suit US 42R", "42R") is None
     assert "Proposta" in reason("Canali Proposta Mens Italian Wool Suit 2 Piece", "42R")
+
+
+def test_decision_log_names_the_feed_that_saw_it_first(tmp_path, caplog):
+    lane = _lane(tmp_path, searches=[])
+    lane._first_seen["vinted:1"], lane._first_feed["vinted:1"] = lane.clock(), "text"
+    listing = {"itemId": "vinted:1", "title": "Zegna sweater", "price": {"value": "20"},
+               "itemWebUrl": "https://www.vinted.com/items/1"}
+    with caplog.at_level("INFO"):
+        lane._log_result({"listing": listing, "verdict": "REJECTED", "reason": "x", "item_price": 20.0})
+    assert any("'feed': 'text'" in r.getMessage() for r in caplog.records)
