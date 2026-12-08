@@ -115,3 +115,82 @@ def test_decision_log_names_the_feed_that_saw_it_first(tmp_path, caplog):
     with caplog.at_level("INFO"):
         lane._log_result({"listing": listing, "verdict": "REJECTED", "reason": "x", "item_price": 20.0})
     assert any("'feed': 'text'" in r.getMessage() for r in caplog.records)
+
+
+# ---- 12-08 sweep -------------------------------------------------------------
+
+def _row(price):
+    return {"id": 7, "title": "Brunello Cucinelli Cashmere sweater", "url": "/items/7-x",
+            "price": {"amount": str(price)}, "photo": {"url": "https://x/p.jpg"}}
+
+
+def test_price_cut_on_a_seen_listing_is_judged_again(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    conn = fast.engine.init_db(tmp_path / "d.db")
+    fast.engine.mark_seen(conn, "vinted:7")
+    assert lane._price_cuts(conn, [_row(190)], []) == []
+    assert lane._price_cuts(conn, [_row(170)], []) == []      # 11% is not a cut
+    assert not fast.engine.is_new(conn, "vinted:7")
+    assert lane._price_cuts(conn, [_row(25)], []) == [_row(25)]
+    assert fast.engine.is_new(conn, "vinted:7")
+    assert lane._price_cuts(conn, [_row(25)], []) == []       # once
+    assert lane._price_cuts(conn, [_row(170)], []) == []      # a stale page is not a new price
+    assert lane._price_cuts(conn, [_row(25)], []) == []
+    lane._alerted_item_ids.add("vinted:7")
+    assert lane._price_cuts(conn, [_row(10)], []) == []       # already alerted
+    conn.close()
+
+
+def test_fast_ping_has_no_photo_for_the_phone_to_wait_on(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    with (
+        mock.patch.object(fast.engine, "NTFY_TOPIC", "t"),
+        mock.patch.object(fast.engine, "telegram_mirror") as telegram,
+        mock.patch.object(fast.requests, "post") as post,
+    ):
+        for tag in ("zap", "moneybag"):
+            lane._ntfy("x", "y", "5", tag, "https://www.vinted.com/items/1", "https://x/p.jpg")
+    assert ["Attach" in call.kwargs["headers"] for call in post.call_args_list] == [False, True]
+    assert telegram.call_args_list[0].args[3] == "https://x/p.jpg"
+
+
+def test_elite_quarter_zip_counts_as_a_knit(tmp_path):
+    assert _pings(tmp_path, "Loro Piana quarter zip", 55)
+
+
+@pytest.mark.parametrize("text, one", [
+    ("The trousers are missing one rear pocket button.", True),
+    ("missing two buttons", False), ("missing rear buttons", False),
+    ("missing a belt loop and button", False),
+])
+def test_one_missing_button_wording(text, one):
+    assert bool(fast._ONE_MISSING_BUTTON.search(text)) is one
+
+
+def test_hickey_cloth_label_is_not_another_maker(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    def veto(reason, wanted=True):
+        with mock.patch.object(fast, "_is_wanted_hickey_suit", return_value=wanted):
+            return str(lane._strong_look_veto_reason({
+                "vinted_strong_checked": True, "vinted_strong_label_other_brand": True,
+                "vinted_strong_brand_label_reason": reason, "listing": {},
+            }))
+    cloth = "reads Loro Piana Tasmanian Super 120s made exclusively for Hickey Freeman"
+    assert "different brand" not in veto(cloth)
+    assert "different brand" in veto(cloth, wanted=False)
+    assert "different brand" in veto("Jos. A. Bank label, no Hickey Freeman label")
+
+
+def test_run_blocked_from_the_start_tells_the_owner(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    lane.statuses.update({"403": 26})
+    with mock.patch.object(lane, "_ntfy") as ntfy:
+        lane._health_ping()
+    assert "403" in ntfy.call_args.args[1]
+
+
+def test_row_with_the_house_only_in_the_description_is_logged(caplog):
+    with caplog.at_level("INFO"):
+        fast._log_unrouted({**_row(30), "title": "Mens cashmere sweater"}, "cucinelli")
+        fast._log_unrouted({**_row(30), "title": "Seiko 5"}, "seiko")
+    assert sum("unrouted" in r.getMessage() for r in caplog.records) == 1

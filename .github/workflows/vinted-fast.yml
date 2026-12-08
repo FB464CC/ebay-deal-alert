@@ -65,6 +65,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # The hourly/10-min crons land ~9 h apart, so each lane watches the other.
+      # Own step: the token stays out of the bot's environment. The loop lives
+      # until the job ends.
+      - name: Watch the eBay lane
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          nohup bash -c 'while sleep 600; do bash tools/watch_lane.sh poll.yml -f force=true; done' >/tmp/watch.log 2>&1 &
+
       - name: Run Vinted fast lane
         env:
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
@@ -91,6 +102,10 @@ jobs:
           pkill -INT -f "python vinted_fast.py" || exit 0
           for _ in $(seq 1 20); do pgrep -f "python vinted_fast.py" >/dev/null || exit 0; sleep 1; done
           pkill -KILL -f "python vinted_fast.py" || true
+
+      - name: Show what the eBay watch did
+        if: always()
+        run: cat /tmp/watch.log || true
 
       - name: Save Vinted fast-lane state
         id: vinted-fast-cache-save

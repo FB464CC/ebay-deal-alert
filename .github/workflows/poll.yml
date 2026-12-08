@@ -300,6 +300,15 @@ jobs:
             echo "poll state files unchanged"
           fi
 
+      - name: Check the Vinted lane
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash tools/watch_lane.sh vinted-fast.yml
+
       # Independent failure-detection layer: pings healthchecks.io on
       # success, and separately on any earlier step failing. If neither
       # ping arrives within the check's grace window, healthchecks.io

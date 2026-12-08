@@ -48,11 +48,10 @@ VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
 # answered 429 every ~45 s and the 60 s backoffs blinded the lane half the time.
 VINTED_BRAND_SLOTS_PER_TEXT = max(1, int(engine._CONFIG.get("VINTED_BRAND_SLOTS_PER_TEXT", 1)))
-# 12-07: the brand page runs behind the text API. Over 16 runs (2,185 Peter
-# Millar items) the once-per-70 s text feed saw 49% first although the brand
-# page was read every 2.1 s; its median lag is ~35 s. The $33 Purple Label
-# quarter-zip and a $20 Brunello cashmere sold first. So most of the same
-# 1 request/s now goes to the text feeds: one brand read per this many.
+# Text reads per brand-page read. 12-08 audit: BOTH are stored copies that
+# change once per ~120 s (since ~11-21), each on its own clock, so either can
+# show an item first and reading one more often than that gains little. (The
+# 12-07 note here, "the brand page lags a live text API", was wrong.)
 VINTED_TEXT_SLOTS_PER_BRAND = max(1, int(engine._CONFIG.get("VINTED_TEXT_SLOTS_PER_BRAND", 1)))
 VINTED_BRAND_FEED_TIMEOUT = 4
 # Audit 11-17: every brand 429 (14 in 2.6 h, 60 s pause each) followed a
@@ -2507,7 +2506,10 @@ def parse_web_catalog_items(html):
 def _log_unrouted(item, source):
     listing = marketplaces._vinted_item_to_listing(item) or {}
     title = str(listing.get("title") or "")
-    if not _UNROUTED_HOUSES.search(title):
+    # 12-08: rows with the house only in the description left no trace at all.
+    if not _UNROUTED_HOUSES.search(title) and source not in {
+        "cucinelli", "loro piana", "kiton", "brioni", "zegna", "purple label",
+    }:
         return
     logger.info(
         "vinted-fast unrouted: $%s %s | %s | size %s | %s",
@@ -2983,7 +2985,9 @@ _BUTTON_SPOT = (
 )
 _ONE_MISSING_BUTTON = re.compile(
     rf"\bmissing\s+(?:(?:a|an|one|1|the|its)\s+)?{_BUTTON_SPOT}"
-    rf"|(?<!every )(?<!each )\b(?:(?:a|an|one|1|the)\s+)?{_BUTTON_SPOT}\s+(?:(?:is|was)\s+)?missing\b",
+    rf"|(?<!every )(?<!each )\b(?:(?:a|an|one|1|the)\s+)?{_BUTTON_SPOT}\s+(?:(?:is|was)\s+)?missing\b"
+    # 12-08: "missing one rear pocket button" blocked a suit the owner approved.
+    r"|\bmissing\s+(?:a|an|one|1|the|its)\s+(?:(?!and\b)[a-z-]+\s+){0,3}?(?:button|snap)\b",
     re.IGNORECASE,
 )
 # Only counts inside a flaw clause ("size Large" is not damage).
@@ -3439,6 +3443,7 @@ class VintedFastLane:
         self._retries = Counter()
         self._first_seen = {}
         self._first_feed = {}
+        self._row_price = {}  # raw id -> lowest price a feed row showed this run
         self._alert_watch = {}
         self._last_feedback_poll = None
         self._feedback_thread = None
@@ -3982,7 +3987,10 @@ class VintedFastLane:
             return None
         if result.get("vinted_strong_label_other_brand") is True:
             reason = result.get("vinted_strong_brand_label_reason") or "other maker"
-            return f"garment label names a different brand: {reason}"
+            # 12-08: "Loro Piana ... made exclusively for Hickey Freeman" is the
+            # cloth label on the suits the owner approved 12-06.
+            if not (_is_wanted_hickey_suit(result) and re.search(r"\bfor hickey", reason, re.IGNORECASE)):
+                return f"garment label names a different brand: {reason}"
         if _ai_mill_label(result):
             return "another maker using Loro Piana/Zegna fabric: the photos show the mill's cloth label"
         if result.get("vinted_strong_counterfeit_indicators") is not False:
@@ -4274,7 +4282,8 @@ class VintedFastLane:
         )
         ceiling = floor * VINTED_INSTANT_ALERT_FRACTION
         elite_knit = bool(
-            result.get("vinted_brand_key") in _VINTED_ELITE_SHIRT_BRANDS and _XXL_KNIT.search(title)
+            result.get("vinted_brand_key") in _VINTED_ELITE_SHIRT_BRANDS
+            and (_XXL_KNIT.search(title) or _QUARTER_ZIP.search(title))
         )
         if elite_knit:
             ceiling = max(ceiling, VINTED_ELITE_KNIT_INSTANT_MAX_PRICE)
@@ -4620,7 +4629,8 @@ class VintedFastLane:
         total = sum(statuses.values())
         ok = sum(n for status, n in statuses.items() if status.startswith("2"))
         problems = []
-        if total >= 100 and ok < total / 2:
+        # 12-08: was 100; a run that is 403'd throughout only makes ~26-90 requests.
+        if total >= 20 and ok < total / 2:
             worst = max((s for s in statuses if not s.startswith("2")), key=statuses.get)
             problems.append(f"only {ok} of {total} Vinted requests worked (mostly {worst})")
         if ai_unavailable >= 3:
@@ -4706,7 +4716,9 @@ class VintedFastLane:
                 engine.vinted_feedback_actions(url, item_id)
                 if item_id else f"view, Vinted app, {url}"
             )
-        if image_url:
+        # The ntfy iPhone app holds the banner until the photo has downloaded (up
+        # to 20 s), so FAST goes without one; Telegram's copy keeps it (12-08).
+        if image_url and tags != "zap":
             headers["Attach"] = image_url
         note = _age_note(getattr(self, "_listed_age_m", {}).get(item_id))
         if note:
@@ -5485,6 +5497,27 @@ class VintedFastLane:
                 return listing, None, steal_reason
         return listing, result, None
 
+    def _price_cuts(self, conn, items, new_items):
+        """Known rows now 15%+ cheaper: forget the old verdict and judge again.
+        12-08: a $190 sweater cut to $25 stayed "seen" and never pinged. The
+        price is already in the page, so this costs no feed request."""
+        new_ids, cuts = {_raw_vinted_item_id(i) for i in new_items}, []
+        for item in items:
+            raw = _raw_vinted_item_id(item)
+            price = marketplaces._to_float((item.get("price") or {}).get("amount"))
+            key = f"vinted:{raw}"
+            if not raw or not price or key in self._claimed_items:
+                continue
+            old = self._row_price.get(raw)
+            self._row_price[raw] = min(price, old or price)
+            if (old and price <= old * 0.85 and raw not in new_ids
+                    and key not in self._alerted_item_ids):
+                conn.execute("DELETE FROM seen WHERE item_id = ?", (key,))
+                conn.commit()
+                logger.info("vinted-fast price cut: $%.2f -> $%.2f %s", old, price, _item_hash(key))
+                cuts.append(item)
+        return cuts
+
     def _note_sellers(self, items):
         """Newest member id and distinct sellers seen, for _account_age_days."""
         for item in items:
@@ -6013,6 +6046,8 @@ class VintedFastLane:
                 new_items, next_water = items_newer_than_high_water(
                     items, high_water
                 )
+                if not self.dry_run:
+                    new_items += self._price_cuts(lane_conn, items, new_items)
                 if new_items:
                     self.stats["new_items"] += len(new_items)
                     totals["new_items"] += len(new_items)
