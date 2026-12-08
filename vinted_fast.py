@@ -2931,15 +2931,23 @@ _CROWN_CRAFTED = re.compile(
 )
 
 
+# 12-08: "Basic polo without special materials or Crown Crafted features" is a no.
+_CROWN_DENIED = re.compile(
+    r"\b(?:no|without|lack(?:s|ing)?|rather\sthan|instead\sof|nor|neither)\b(?:(?!\bbut\b)[^.;])*"
+    r"|(?:\bnot|n['’]t)\b(?:(?!\bbut\b)[^.;,])*",
+    re.IGNORECASE,
+)
+
+
 def _is_crown_crafted(result, summary=""):
     """Peter Millar's top line: named in the title, or its raised rubber
     silver crown seen in the photos (most listings never say "Crown Crafted")."""
     listing = result.get("listing") or {}
-    text = " ".join(str(v or "") for v in (
-        listing.get("title"), summary, result.get("vinted_ai_summary"),
+    text = " ".join([str(listing.get("title") or "")] + [_CROWN_DENIED.sub(" ", str(v or "")) for v in (
+        summary, result.get("vinted_ai_summary"),
         result.get("visible_brand_evidence"), result.get("vinted_strong_premium_reason"),
         result.get("vinted_strong_logo_desc"),
-    ))
+    )])
     return bool(re.search(r"peter\s*mill", text, re.I) and _CROWN_CRAFTED.search(text))
 VINTED_PM_SWEATER_VEST_VALUE = 35
 
@@ -2953,6 +2961,33 @@ def _is_gamecocks(result, summary=""):
     title = str((result.get("listing") or {}).get("title") or "")
     photos = f"{summary or ''} {result.get('vinted_ai_summary') or ''} {result.get('vinted_strong_logo_desc') or ''}"
     return bool(_VINTED_USC.search(title) or _VINTED_USC_PHOTO.search(photos))
+
+
+_PM_NOT_A_POLO = re.compile(
+    r"\bzip|\b(?:sweaters?|sweatshirts?|vests?|pullovers?|hood(?:ie|ed|y)|jackets?|cardigans?|crew\s?necks?"
+    r"|t-?shirts?|tees?|hats?|caps?)\b", re.IGNORECASE,
+)
+
+
+def _pm_plain_polo_reason(result):
+    """Owner 12-08, Peter Millar polos: "crown crafted/gamecocks only, or if it
+    specifically has a crown on the back or front, with no other logos". Other
+    logos are vetoed on their own."""
+    if result.get("vinted_brand_key") != "peter millar":
+        return None
+    title = str((result.get("listing") or {}).get("title") or "")
+    summary = str(result.get("vinted_ai_summary") or "")
+    polo = _VINTED_POLO.search(title) or not _PM_NOT_A_POLO.search(title) and (
+        _VINTED_POLO.search(summary)
+        or _price_table_row(result, summary) == VINTED_PRICE_TABLE[("peter millar", "polo")]
+    )
+    if (
+        not polo or _is_crown_crafted(result) or _is_gamecocks(result)
+        or result.get("peter_millar_back_crown_visible") is True
+        or result.get("vinted_strong_crown") is True
+    ):
+        return None
+    return "plain Peter Millar polo: no Crown Crafted, Gamecocks or visible crown (owner 12-08)"
 
 
 def _steal_fraction(result):
@@ -3334,7 +3369,8 @@ def _vinted_strong_prompt(result, brand):
         '"premium_desirable_piece": bool, "premium_reason": string, '
         '"estimated_resale_value": number|null, "size_on_tag": string|null, '
         '"third_party_logo_found": bool, "logo_desc": string, '
-        '"tailored_jacket_no_trousers_in_photos": bool}. '
+        '"tailored_jacket_no_trousers_in_photos": bool, '
+        '"crown_on_outside": bool}. '
         "third_party_logo_found is true for ANY embroidered or printed logo, text, "
         "crest, or emblem on the outside of the garment (check chest, sleeves, "
         "collar, back) that is not the maker's own mark: a golf course, country "
@@ -3380,7 +3416,10 @@ def _vinted_strong_prompt(result, brand):
         "It is false for a full suit, and false for casual or outdoor jackets and coats: bomber, "
         "field, quilted, down, rain, denim, leather, suede, shearling, fleece or "
         "zip-front jackets, overshirts, overcoats, topcoats, pea coats, trench coats, "
-        "and any knitwear."
+        "and any knitwear. crown_on_outside is true only when a small crown emblem "
+        "(Peter Millar's own mark) is clearly visible on the outside of the garment, "
+        "on the front or on the back below the collar. A crown only on the inside neck "
+        "label, a hangtag or packaging is false, and so is one you cannot clearly see."
     )
 
 
@@ -3980,6 +4019,7 @@ class VintedFastLane:
             "third_party_logo_found"
         )
         result["vinted_strong_logo_desc"] = _one_line(strong_result.get("logo_desc"))
+        result["vinted_strong_crown"] = strong_result.get("crown_on_outside")
         result["vinted_strong_lone_tailoring"] = strong_result.get(
             "tailored_jacket_no_trousers_in_photos"
         )
@@ -4142,6 +4182,9 @@ class VintedFastLane:
             # Owner 11-04: bad alerts with logos; only the cheap first look
             # checked logos, so one model's miss shipped the alert.
             return f"third-party logo on garment: {desc or 'no detail'}"
+        plain_polo = _pm_plain_polo_reason(result)
+        if plain_polo:
+            return plain_polo
         tag_size = result.get("vinted_strong_size_on_tag")
         # Owner 12-08: a Zegna blazer titled "Metal Button Jacket" alerted; the word
         # checks need "blazer". A listing whose words promise trousers keeps its own

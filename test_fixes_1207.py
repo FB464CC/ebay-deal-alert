@@ -361,3 +361,39 @@ def test_flannel_and_plaid_long_sleeves_are_shirts():
     assert "dress shirt below" in photo("Plaid long-sleeve shirt in excellent condition")
     assert "dress shirt below" not in photo("Navy merino sweater worn over a plaid shirt")
     assert "dress shirt below" not in photo("Navy polo shirt")
+
+
+# Owner 12-08: "crown crafted/gamecocks only, or if it specifically has a crown on the back or front".
+def test_peter_millar_polos_need_crown_crafted_gamecocks_or_a_visible_crown():
+    def plain(title, summary="", **fields):
+        return fast._pm_plain_polo_reason({"listing": {"title": title, "size": "L"}, "vinted_brand_key": "peter millar",
+                                           "vinted_ai_summary": summary, **fields})
+    for title, summary in (("Peter Millar Summer Comfort Polo", ""), ("Peter Millar golf shirt L", ""),
+                           ("Peter Millar Performance Size L", "Striped golf polo in good shape"),
+                           ("Peter Millar Crown Sport polo", "")):
+        assert plain(title, summary), title
+        assert plain(title, summary, peter_millar_back_crown_visible=False, vinted_strong_crown=False), title
+        assert plain(title, summary, peter_millar_back_crown_visible=True) is None, title
+        assert plain(title, summary, vinted_strong_crown=True) is None, title
+    assert plain("Peter Millar Crown Crafted Polo") is None
+    assert plain("Peter Millar Polo", vinted_strong_premium_reason="Peter Millar raised silver crown") is None
+    for text in ("Basic polo shirt without special materials or Crown Crafted features.",
+                 "This is a basic polo, not a Crown Crafted piece", "No raised silver crown or cashmere.",
+                 "A standard polo rather than the Crown Crafted line"):
+        assert plain("Peter Millar Polo", vinted_strong_premium_reason=text), text
+    for text in ("Part of the Peter Millar Crown Crafted premium line", "Not a basic polo, this is Crown Crafted",
+                 "Raised silver crown on the back, no flaws", "No stains. Crown Crafted label"):
+        assert plain("Peter Millar Polo", vinted_strong_premium_reason=text) is None, text
+    assert plain("Peter Millar Gamecocks Polo") is None
+    assert plain("Peter Millar polo", "Peter Millar polo with South Carolina logo") is None
+    for title in ("Peter Millar quarter zip", "Peter Millar sweater vest", "Peter Millar Crown Sport hoodie", "Peter Millar rain jacket"):
+        assert plain(title, "Shown layered over a polo") is None, title
+    # It is wired into the veto every full and offer alert passes, and other logos still lose.
+    result = {"listing": {"title": "Peter Millar polo", "size": "L"}, "vinted_brand_key": "peter millar", "category": "golf",
+              "vinted_strong_checked": True, "vinted_strong_counterfeit_indicators": False,
+              "vinted_strong_brand_label_visible_and_consistent": True}
+    veto = lambda **f: str(fast.VintedFastLane._strong_look_veto_reason(None, {**result, **f}))
+    assert "plain Peter Millar polo" in veto()
+    assert "plain Peter Millar polo" not in veto(vinted_strong_crown=True)
+    assert "third-party logo" in veto(vinted_strong_crown=True, vinted_strong_third_party_logo=True,
+                                      vinted_strong_logo_desc="Pebble Beach logo on chest")
