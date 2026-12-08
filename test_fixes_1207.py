@@ -194,3 +194,12 @@ def test_row_with_the_house_only_in_the_description_is_logged(caplog):
         fast._log_unrouted({**_row(30), "title": "Mens cashmere sweater"}, "cucinelli")
         fast._log_unrouted({**_row(30), "title": "Seiko 5"}, "seiko")
     assert sum("unrouted" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_each_read_asks_with_a_new_cap_until_vinted_refuses(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    feed = {"id": "f", "max_price": 250}
+    caps = [lane._fresh_cap(feed) for _ in range(99)]
+    assert len(set(caps)) == 99 and min(caps) > 250 and max(caps) < 251
+    lane._fresh_reads = False
+    assert lane._fresh_cap(feed) == 250

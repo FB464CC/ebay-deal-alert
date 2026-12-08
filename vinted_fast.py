@@ -5159,6 +5159,45 @@ class VintedFastLane:
                 remaining.append(future)
         self._pipeline_futures = remaining
 
+    def _fresh_cap(self, feed):
+        """The feed's price cap plus 1-99 cents, a new amount each read.
+
+        Vinted answers a repeated search from a copy up to 120 s old. Live test
+        12-08 (511 reads): the changed cap showed a new listing first in 3 of 4
+        cases, and the unchanged one took 55-117 s longer. Owner said yes 12-08.
+        Same request count; a 403/429 turns it off for the run."""
+        turn = self._read_turn[feed.get("id")]
+        self._read_turn[feed.get("id")] += 1
+        return round(feed["max_price"] + (turn % 99 + 1) / 100, 2) if self._fresh_reads else feed["max_price"]
+
+    def _probe_brand_filter(self):
+        """TEMPORARY 12-08: does the JSON search take attribute_ids[brand] now?"""
+        ids = [str(i) for i in VINTED_BRAND_FEED_IDS]
+        tests = [("all", ",".join(ids), "5", 250), ("knits", ",".join(ids), "79", 100)]
+        tests += [(i, i, "5", 250) for i in ids]
+        for name, brands, catalog, cap in tests:
+            self._reserve_request()
+            if self.session is None:
+                self.session = marketplaces._get_vinted_session()
+            try:
+                response = self.session.get(marketplaces.VINTED_CATALOG_URL, params={
+                    "attribute_ids[brand]": brands, "attribute_ids[catalog]": catalog,
+                    "order": "newest_first", "per_page": 96, "page": 1,
+                    "price_to": cap, "currency": "USD",
+                }, headers=marketplaces._vinted_catalog_headers(), timeout=marketplaces.HTTP_TIMEOUT)
+                status = _response_status(response)
+                items = response.json().get("items") or [] if status == 200 else []
+            except Exception as exc:
+                logger.warning("vinted-fast probe %s failed: %s", name, type(exc).__name__)
+                continue
+            rows = [(int(i["id"]), (i.get("item_box") or {}).get("first_line"), (i.get("price") or {}).get("amount"),
+                     str(i.get("title"))[:50]) for i in items if isinstance(i, dict)]
+            logger.info("vinted-fast probe %s: HTTP %s rows %s ids %s..%s brands %s first %s", name, status, len(rows),
+                        max((r[0] for r in rows), default=0), min((r[0] for r in rows), default=0),
+                        Counter(r[1] for r in rows).most_common(14), rows[:3])
+            if status in {401, 403, 429}:
+                return
+
     def _catalog_request(self, search):
         if self.session is None:
             # The bootstrap is a Vinted request too: a failed one must not
@@ -5177,12 +5216,7 @@ class VintedFastLane:
             "page": 1,
         }
         if search.get("max_price") is not None:
-            turn = self._read_turn[search.get("id")]
-            self._read_turn[search.get("id")] += 1
-            # TEMPORARY 12-08 test: same cap / +cents / +dollars, read in turn.
-            arm = ("same", "cents", "dollars")[turn % 3] if self._fresh_reads else "same"
-            step = turn // 3 % 25 + 1
-            params["price_to"] = search["max_price"] + {"same": 0, "cents": step / 100, "dollars": step}[arm]
+            params["price_to"] = self._fresh_cap(search)
             params["currency"] = "USD"
         self._reserve_request()
         self.stats["requests"] += 1
@@ -5218,17 +5252,6 @@ class VintedFastLane:
         if not isinstance(items, list):
             logger.warning("vinted-fast response missing items for %s", search.get("id"))
             return status, None
-        if search.get("max_price") is not None:
-            stamp = (body.get("pagination") or {}).get("time")
-            headers = getattr(response, "headers", None) or {}
-            logger.info(
-                "vinted-fast read: %s | %s %s | behind %s | top %s | rows %s | %s",
-                search.get("query"), arm, params["price_to"],
-                round(time.time() - stamp, 1) if isinstance(stamp, (int, float)) else "?",
-                max((int(i["id"]) for i in items if isinstance(i, dict) and str(i.get("id")).isdigit()), default=0),
-                len(items),
-                {k: str(headers.get(k))[:40] for k in ("age", "cf-cache-status", "x-cache", "cache-control") if headers.get(k)},
-            )
         for item in items:
             # Titles often omit the brand ("Cashmere sweater"); the seller-picked
             # brand rides in item_box.first_line (audit 11-03: 3 of 24 rows).
@@ -6001,6 +6024,8 @@ class VintedFastLane:
         )
         # Only while the lane runs, so the engine's own callers/tests are untouched.
         engine._download_listing_image = _cached_download_listing_image
+        if os.environ.get("GITHUB_RUN_ID") and not self.dry_run:
+            self._probe_brand_filter()
         # Armed before the first poll too: _summary() only re-arms after a pass.
         faulthandler.dump_traceback_later(VINTED_FAST_STALL_SECONDS, exit=True)
         try:
