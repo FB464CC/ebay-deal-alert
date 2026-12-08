@@ -3,7 +3,16 @@
 # A run that is only "queued" doesn't count (12-07: GitHub never started run 47899765834 and eBay was dark 9 h).
 # Disabled workflow or failed lookup = do nothing.
 wf=$1; shift; R=$GITHUB_REPOSITORY; told=${TMPDIR:-/tmp}/told-$wf
-live() { gh run list -R "$R" -w "$wf" -s in_progress -L 1 --json databaseId --jq length; }
+# Ask the jobs, not the run: a working run can still be labelled "pending" (12-08, run 48010504589).
+live() {
+  local ids id n
+  ids=$(gh run list -R "$R" -w "$wf" -L 5 --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId') || return 1
+  for id in $ids; do
+    n=$(gh api "repos/$R/actions/runs/$id/jobs" --jq '[.jobs[] | select(.status == "in_progress")] | length') || return 1
+    [ "$n" = 0 ] || { echo 1; return; }
+  done
+  echo 0
+}
 [ "$(gh api "repos/$R/actions/workflows/$wf" --jq .state)" = active ] || exit 0
 n=$(live) || exit 0; [ "$n" = 0 ] || { rm -f "$told"; exit 0; }
 sleep "${WATCH_WAIT:-120}"
