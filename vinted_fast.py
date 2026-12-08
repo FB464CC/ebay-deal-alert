@@ -48,6 +48,12 @@ VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
 # answered 429 every ~45 s and the 60 s backoffs blinded the lane half the time.
 VINTED_BRAND_SLOTS_PER_TEXT = max(1, int(engine._CONFIG.get("VINTED_BRAND_SLOTS_PER_TEXT", 1)))
+# 12-07: the brand page runs behind the text API. Over 16 runs (2,185 Peter
+# Millar items) the once-per-70 s text feed saw 49% first although the brand
+# page was read every 2.1 s; its median lag is ~35 s. The $33 Purple Label
+# quarter-zip and a $20 Brunello cashmere sold first. So most of the same
+# 1 request/s now goes to the text feeds: one brand read per this many.
+VINTED_TEXT_SLOTS_PER_BRAND = max(1, int(engine._CONFIG.get("VINTED_TEXT_SLOTS_PER_BRAND", 1)))
 VINTED_BRAND_FEED_TIMEOUT = 4
 # Audit 11-17: every brand 429 (14 in 2.6 h, 60 s pause each) followed a
 # minute of 30-31 brand requests at exactly 2.0 s; 27-29 never drew one.
@@ -116,6 +122,12 @@ VINTED_INSTANT_MIN_FLOOR = 100.0
 VINTED_ELITE_KNIT_INSTANT_MAX_PRICE = float(
     engine._CONFIG.get("VINTED_ELITE_KNIT_INSTANT_MAX_PRICE", 60)
 )
+# Owner 12-07: the $33 Purple Label quarter-zip was one of two real finds and
+# both sold first; at 25% of its floor the ping stopped at $25.
+VINTED_PURPLE_KNIT_INSTANT_MAX_PRICE = 40.0
+# A ping says "buy now", so it must be able to end up a deal: all-in with free
+# shipping at most this share of the sold-price row ($25 cotton Zegna, 12-07).
+VINTED_INSTANT_MAX_ROW_SHARE = 0.4
 # Owner, 11-04: a $10 Peter Millar polo (back crown) sold within a minute;
 # the $30 floor kept PM off the instant ping, and the photo AI takes 10-130 s.
 # PM tops at or under this list price ping instantly; the AI still follows.
@@ -205,11 +217,13 @@ _VINTED_EYEWEAR = re.compile(
     r"\b(?:sun ?glass(?:es)?|eye ?glass(?:es)?|glasses|eyewear|optical"
     # Typos like "tom ford sunlgasses" slipped through (alerted 10-26).
     r"|sun\w{0,3}g\w{0,3}s{1,2}\w{0,2}"
-    r"|lentes|gafas|anteojos|[oó]culos|lunettes|occhiali|sonnenbrille)\b",
+    r"|lentes|gafas|anteojos|[oó]culos|lunettes|occhiali|sonnenbrille"
+    # Owner 12-07: "Tom Ford Aviators Cliff (TF450 / FT0450)" named no glasses.
+    r"|aviators|(?:tf|ft)[\s-]?\d{3,4})\b",
     re.IGNORECASE,
 )
 # Owner (10-25): polos M/L only, woven shirts only from the top houses,
-# tailoring only as a full suit in 40-44 R/L (EU 50-54), never a lone jacket.
+# tailoring only as a full suit in 40-43 R/L (EU 50-52), never a lone jacket.
 _VINTED_POLO = re.compile(r"\bpolos?\b|\bgolf[\s-]+shirts?\b", re.IGNORECASE)
 _VINTED_XL = re.compile(r"\b(?:[2-5]?x+l|extra[\s-]+large)\b", re.IGNORECASE)
 # Audit 11-11: ~12-15 PM tops titled "pullover shirt", "collared shirt",
@@ -272,7 +286,7 @@ _VINTED_SUIT = re.compile(
 )
 # Italian C/corto is a short (a "50C" Z Zegna bought 11-20 was a 40S); "EU52" has no space.
 _VINTED_SUIT_SIZE = re.compile(
-    r"(?:\b|(?<=eu)|(?<=it))(?:4[0-4]|5[024])(?:\s?(?:r|l|reg(?:ular)?|long))?\b"
+    r"(?:\b|(?<=eu)|(?<=it))(?:4[0-3]|5[02])(?:\s?(?:r|l|reg(?:ular)?|long))?\b"
     r"(?![\s/-]?(?:s|short|c|corto)\b)",
     re.IGNORECASE,
 )
@@ -1043,7 +1057,7 @@ _VINTED_SCHOOL_CONTEXT = re.compile(
 )
 
 
-# Owner (11-03): tops M-XL (XXL only for a megasteal knit), suits 40-44,
+# Owner (11-03): tops M-XL (XXL only for a megasteal knit), suits 40-43,
 # pants waist 32-36 ("i'll never be a xxxl"). Catch-all brand searches carry
 # no size list, so drop a stated size that can't fit; an unstated one passes.
 _VINTED_SIZED_CATEGORIES = {"golf", "other", "knitwear", "outerwear", "tailoring"}
@@ -1058,9 +1072,9 @@ _TITLE_SIZE_OFF = re.compile(
 )
 _TITLE_LETTER_OFF = re.compile(r"\b(?:XXS|XS|XXL|XXXL|XXXXL|[2-5]XL)\b")
 _TITLE_SIZE_FIT = re.compile(rf"\b(?:size|sz)\.?\s*{_FIT_LETTER}\b", re.IGNORECASE)
-# 50-54 R/L is EU 40-44 (the suit searches accept it), so only 55+ is off.
-_SUIT_CHEST_OFF = re.compile(r"\b(?:3[0-9]|4[5-9]|5[5-9])\s?[RSL]\b")
-_SUIT_CHEST_FIT = re.compile(r"\b(?:4[0-4]|5[0-4])\s?[RSL]\b")
+# 50-53 R/L is EU for 40-43. Owner 12-07: a 44R doesn't fit (was 40-44).
+_SUIT_CHEST_OFF = re.compile(r"\b(?:3[0-9]|4[4-9]|5[4-9])\s?[RSL]\b")
+_SUIT_CHEST_FIT = re.compile(r"\b(?:4[0-3]|5[0-3])\s?[RSL]\b")
 # A bare EU/IT number on a top's size field or tag ("56", "EU 58", "IT 56").
 _EU_TOP_SIZE = re.compile(r"^\s*(?:(?:eu|it|ita|fr|de|size)\.?\s*)?([4-6]\d)\s*(?:eu|it)?\s*$", re.IGNORECASE)
 _STRAY_PHOTO_SENTENCE = re.compile(
@@ -1327,7 +1341,7 @@ def _off_size_reason(listing, category):
         return "title size won't fit (owner wears M-XL)"
     text = f"{size} {title}"
     if _SUIT_CHEST_OFF.search(text) and not _SUIT_CHEST_FIT.search(text):
-        return "suit size won't fit (owner wears 40-44)"
+        return "suit size won't fit (owner wears 40-43)"
     return None
 
 
@@ -1790,6 +1804,8 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     # Owner 11-11: a FAST ping went out for a "Zegna Sport" fleece. Mainline only.
     if brand_key == "zegna" and _VINTED_ZEGNA_DIFFUSION.search(title):
         return "Z Zegna / Zegna Sport diffusion line, mainline Zegna only"
+    if brand_key == "canali" and re.search(r"\bproposta\b", title, re.IGNORECASE):
+        return "Canali Proposta line, mainline Canali only (owner 12-07)"
     if wanted_shoes:
         return None
     if brand_key in _VINTED_SHOE_MAKERS or _VINTED_SHOES_BELTS.search(title):
@@ -1835,7 +1851,7 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "lone blazer/sport coat/suit piece, full suits only"
     if _VINTED_SUIT.search(title):
         if not _VINTED_SUIT_SIZE.search(f"{sized} {listing.get('description') or ''}"):
-            return "suit is not a 40-44 R/L (EU 50-54)"
+            return "suit is not a 40-43 R/L (EU 50-52)"
         return None
     if _PANTS.search(title):
         price = marketplaces._to_float((listing.get("price") or {}).get("value"))
@@ -1867,6 +1883,10 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None):
     # Packaging words only count in titles.
     if any(not _VINTED_PACKAGING.fullmatch(m.group(0)) for m in _VINTED_BEAUTY.finditer(summary)):
         return "AI photos show a fragrance/beauty item, not menswear"
+    if _VINTED_EYEWEAR.search(summary) and not (
+        _VINTED_AI_TOP.search(summary) or _VINTED_SUIT.search(summary)
+    ):
+        return "AI photos show eyewear, not menswear"
     listing = listing or {}
     # Owner 11-20: French cuffs in the photos are a note (_owner_notes), not a block.
     sized = f"{listing.get('title') or ''} {listing.get('size') or ''}"
@@ -2500,17 +2520,19 @@ def _weighted_order(texts, text_feeds):
     weights = [max(1, int(feed.get("slots", 1))) for feed in text_feeds]
     if not weights:
         return []
-    rounds = max(weights)
-    light = [text for text, weight in zip(texts, weights) if weight == 1]
-    order = []
-    for r in range(rounds):
-        order += [text for text, weight in zip(texts, weights) if weight > 1 and weight > r]
-        order += light[r * len(light) // rounds:(r + 1) * len(light) // rounds]
-    return order
+    # Each feed's turns sit evenly through the cycle; feeds of equal weight are
+    # staggered so they don't bunch up.
+    group, placed, turns = Counter(weights), Counter(), []
+    for index, weight in enumerate(weights):
+        phase = (placed[weight] + 0.5) / group[weight]
+        placed[weight] += 1
+        turns += [((turn + phase) / weight, index) for turn in range(weight)]
+    return [texts[index] for _position, index in sorted(turns)]
 
 
 def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, brand_slots=None):
-    """Brand feed on k of every k+1 requests; text feeds share the rest."""
+    """Brand feed, then a run of text feeds. An explicit brand_slots gives the
+    old k-brand-reads-per-text rotation (the fallback after a text 429)."""
     brand_ids = VINTED_BRAND_FEED_IDS if brand_ids is None else brand_ids
     text_feeds = VINTED_TEXT_FEEDS if text_feeds is None else text_feeds
     brand_max_price = VINTED_BRAND_FEED_MAX_PRICE if brand_max_price is None else brand_max_price
@@ -2547,8 +2569,9 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
         order = _weighted_order(texts, text_feeds)
     schedule = []
     slots = VINTED_BRAND_SLOTS_PER_TEXT if brand_slots is None else brand_slots
-    for text in order:
-        schedule += [brand] * slots + [text]
+    run = VINTED_TEXT_SLOTS_PER_BRAND if brand_slots is None else 1
+    for start in range(0, len(order), run):
+        schedule += [brand] * slots + order[start:start + run]
     return schedule
 
 
@@ -3356,12 +3379,17 @@ class VintedFastLane:
             self.searches = [s for s in self.searches if s.get("category") != "fragrance"]
         # Production (no injected searches) polls the combined feeds; tests
         # and explicit search lists keep the per-search rotation.
+        self._fallback_schedule = None
         if schedule is None and searches is None:
-            schedule = build_feed_schedule(text_feeds=[
+            feeds = [
                 f for f in VINTED_TEXT_FEEDS
                 if not (gifts_paused and f.get("background")
                         and f.get("category", "fragrance") == "fragrance")
-            ])
+            ]
+            schedule = build_feed_schedule(text_feeds=feeds)
+            self._fallback_schedule = build_feed_schedule(
+                text_feeds=feeds, brand_slots=VINTED_BRAND_SLOTS_PER_TEXT
+            )
         self.schedule = schedule or [("search", search) for search in self.searches]
         # Shortest query first: on a score tie the generic row (and its usually
         # lower cap) wins; _route prefers the most title-word matches.
@@ -3410,6 +3438,7 @@ class VintedFastLane:
         self._retry_due = set()
         self._retries = Counter()
         self._first_seen = {}
+        self._first_feed = {}
         self._alert_watch = {}
         self._last_feedback_poll = None
         self._feedback_thread = None
@@ -3999,7 +4028,7 @@ class VintedFastLane:
             and _VINTED_SUIT.search(str((result.get("listing") or {}).get("title") or ""))
             and (not _VINTED_SUIT_SIZE.search(tag_size) or _TAG_SHORT.search(tag_size))
         ):
-            return f"tag size {tag_size}: suit label is not a 40-44 R/L (EU 50-54)"
+            return f"tag size {tag_size}: suit label is not a 40-43 R/L (EU 50-52)"
         if (
             tag_size and re.search(r"\d", tag_size)
             and result.get("vinted_brand_key") == "hickey freeman"
@@ -4244,8 +4273,19 @@ class VintedFastLane:
             and engine.PETER_MILLAR_TOP_SIGNALS.search(title)
         )
         ceiling = floor * VINTED_INSTANT_ALERT_FRACTION
-        if result.get("vinted_brand_key") in _VINTED_ELITE_SHIRT_BRANDS and _XXL_KNIT.search(title):
+        elite_knit = bool(
+            result.get("vinted_brand_key") in _VINTED_ELITE_SHIRT_BRANDS and _XXL_KNIT.search(title)
+        )
+        if elite_knit:
             ceiling = max(ceiling, VINTED_ELITE_KNIT_INSTANT_MAX_PRICE)
+        elif result.get("vinted_brand_key") == "purple label" and (
+            _XXL_KNIT.search(title) or _QUARTER_ZIP.search(title)
+        ):
+            ceiling = max(ceiling, VINTED_PURPLE_KNIT_INSTANT_MAX_PRICE)
+        # Owner 12-07: an $8 "Satisfactory" Brioni was a shirt cut into a crop top.
+        # The full check still runs on it.
+        if str(listing.get("condition") or "").strip().casefold() == "satisfactory":
+            return False
         if (
             (not pm_top and (
                 floor < VINTED_INSTANT_MIN_FLOOR
@@ -4279,6 +4319,11 @@ class VintedFastLane:
         age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
         row = _price_table_row(result)
         resale = row[0] if row is not None else floor
+        if (
+            row is not None and not elite_knit and not pm_top
+            and (price * 1.05 + 0.70) * (1 + engine.SALES_TAX_RATE) > row[0] * VINTED_INSTANT_MAX_ROW_SHARE
+        ):
+            return False
         if (
             age_m is not None and age_m >= VINTED_SCAM_STALE_MINUTES
             and price < resale * VINTED_SCAM_GATE_FRACTION
@@ -4521,6 +4566,7 @@ class VintedFastLane:
             listing = marketplaces._vinted_item_to_listing(item)
             if listing and listing["itemId"] not in self._first_seen:
                 self._first_seen[listing["itemId"]] = self.clock()
+                self._first_feed[listing["itemId"]] = kind
                 self._note_listing_age(listing["itemId"], _raw_vinted_item_id(item))
             if not listing or listing["itemId"] in self._instant_pinged:
                 continue
@@ -4805,6 +4851,7 @@ class VintedFastLane:
             values["age_m"] = result["vinted_listing_age_m"] = age_m
         if first_seen is not None:
             values["seen_s"] = round(self.clock() - first_seen)
+            values["feed"] = getattr(self, "_first_feed", {}).get(item_id)
         if values:
             logger.info("vinted-fast values: %s | %s", where, values)
         return engine.append_alert_log(
@@ -5941,6 +5988,10 @@ class VintedFastLane:
                 if kind == "brands" and items is not None:
                     self._brand_streak = 0
                 if status in {403, 429}:
+                    if status == 429 and kind == "text" and self._fallback_schedule:
+                        # The text API took the 1:1 rate for weeks without a 429.
+                        self.schedule, self._fallback_schedule = self._fallback_schedule, None
+                        logger.warning("vinted-fast text feed 429; back to the 1:1 schedule this run")
                     totals["backoffs"] += 1
                     self._backoff(deadline)
                     self._summary()
@@ -5965,7 +6016,6 @@ class VintedFastLane:
                 if new_items:
                     self.stats["new_items"] += len(new_items)
                     totals["new_items"] += len(new_items)
-                pipeline_block_status = None
                 if not self.dry_run:
                     self._instant_prepass(
                         lane_conn, main_conn, new_items, kind, search
@@ -5992,44 +6042,30 @@ class VintedFastLane:
                     # rows from its own poll. Stable sort: ties keep id order.
                     batch.sort(key=lambda pair: _share_of_cap(*pair))
                     for item, target in batch:
+                        item_key = f"vinted:{_raw_vinted_item_id(item)}"
+                        if item_key in self._claimed_items:
+                            continue
+                        # Bound queued work: no parallel per-listing Vinted
+                        # requests or AI budget races, and no growing backlog.
+                        if len(self._pipeline_futures) >= 8:
+                            # Sweep 12-02: .result() re-raised the item's error,
+                            # ending the run or backing off twice. exception()
+                            # just waits; the drain logs it or sets the block.
+                            self._pipeline_futures[0].exception()
+                            self._drain_pipelines()
+                            if self._pending_block is not None:
+                                break  # the loop top backs off once, cursor restored
+                        self._claimed_items.add(item_key)
+                        self._retry_due.discard(item_key)
                         try:
-                            self._peek_brand_feed()
-                            item_key = f"vinted:{_raw_vinted_item_id(item)}"
-                            if item_key in self._claimed_items:
-                                continue
-                            # Bound queued work: no parallel per-listing Vinted
-                            # requests or AI budget races, and no growing backlog.
-                            if len(self._pipeline_futures) >= 8:
-                                # Sweep 12-02: .result() re-raised the item's error,
-                                # ending the run or backing off twice. exception()
-                                # just waits; the drain logs it or sets the block.
-                                self._pipeline_futures[0].exception()
-                                self._drain_pipelines()
-                                if self._pending_block is not None:
-                                    break  # the loop top backs off once, cursor restored
-                            self._claimed_items.add(item_key)
-                            self._retry_due.discard(item_key)
-                            try:
-                                self._pipeline_futures.append(
-                                    self._pipeline_pool.submit(
-                                        self._process_queued_item, item, target, deadline
-                                    )
+                            self._pipeline_futures.append(
+                                self._pipeline_pool.submit(
+                                    self._process_queued_item, item, target, deadline
                                 )
-                            except BaseException:
-                                self._claimed_items.discard(item_key)
-                                raise
-                        except VintedRequestBlocked as exc:
-                            pipeline_block_status = exc.status
-                            break
-                if pipeline_block_status is not None:
-                    if pipeline_block_status in {401, 403} and self.session is not None:
-                        marketplaces._discard_vinted_session(self.session)
-                        self.session = None
-                    if pipeline_block_status in {403, 429}:
-                        totals["backoffs"] += 1
-                        self._backoff(deadline)
-                    self._summary()
-                    continue
+                            )
+                        except BaseException:
+                            self._claimed_items.discard(item_key)
+                            raise
                 if next_water is not None:
                     state["searches"][search_id] = next_water
                     if (not self.dry_run and not self._pipeline_futures

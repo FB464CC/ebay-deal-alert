@@ -74,7 +74,7 @@ def test_bare_suit_sizes_pass(title):
 
 
 def test_suit_without_any_size_still_rejects():
-    assert "40-44" in reason(item("Kiton Full Suit Navy Wool", size="", price=200))
+    assert "40-43" in reason(item("Kiton Full Suit Navy Wool", size="", price=200))
 
 
 @pytest.mark.parametrize("title,house", [

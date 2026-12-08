@@ -1,0 +1,107 @@
+"""Owner 12-07: two real finds sold before the ping, and a run of weak alerts."""
+
+import json
+from unittest import mock
+
+import pytest
+
+import vinted_fast as fast
+
+
+def _lane(tmp_path, **kwargs):
+    return fast.VintedFastLane(
+        state_path=tmp_path / "s.json", seen_db_path=tmp_path / "d.db",
+        log_path=tmp_path / "l.jsonl", main_seen_db_path=tmp_path / "none.db", **kwargs,
+    )
+
+
+def _pings(tmp_path, title, price, condition="Very good", size="L", category="knitwear"):
+    lane = _lane(tmp_path, searches=[])
+    listing = {
+        "itemId": "vinted:1", "title": title, "size": size, "condition": condition,
+        "price": {"value": str(price)}, "itemWebUrl": "https://www.vinted.com/items/1",
+    }
+    result = {"listing": listing, "item_price": float(price)}
+    fast._vinted_brand_and_floor(result)
+    with mock.patch.object(lane, "_ntfy") as ntfy:
+        lane._maybe_instant_alert(result, category)
+    return ntfy.called
+
+
+def _gaps(schedule):
+    turns = {}
+    for index, (_kind, feed) in enumerate(schedule):
+        turns.setdefault(feed["id"], []).append(index)
+    n = len(schedule)
+    return {
+        feed: max((later - now) % n or n for now, later in zip(at, at[1:] + at[:1]))
+        for feed, at in turns.items()
+    }
+
+
+def test_live_text_feeds_get_most_of_the_request_budget(tmp_path):
+    # One slot is ~1 s. Before: these houses 17 s, Purple Label and PM 70 s.
+    gaps = _gaps(_lane(tmp_path).schedule)
+    assert gaps["feed-text-cucinelli"] <= 11 and gaps["feed-text-loro piana"] <= 11
+    assert gaps["feed-text-purple label"] <= 12 and gaps["feed-text-peter millar"] <= 12
+    assert gaps["feed-text-zegna"] <= 14 and gaps["feed-text-kiton"] <= 14
+    # The brand page never goes over its ~30/min limit, and nothing is dropped.
+    assert 3 <= gaps["feed-brands"] <= 6
+    assert max(gaps.values()) <= 80
+    assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
+
+
+def test_text_429_returns_to_the_old_rotation(tmp_path):
+    lane = _lane(tmp_path, run_seconds=0.2)
+    fallback = lane._fallback_schedule
+    assert [kind for kind, _ in fallback[:4]] == ["brands", "text", "brands", "text"]
+    (tmp_path / "s.json").write_text(json.dumps({"searches": {}}))
+    with (
+        mock.patch.object(lane, "_brand_catalog_request", return_value=(200, [])),
+        mock.patch.object(lane, "_catalog_request", return_value=(429, None)),
+        mock.patch.object(lane, "_backoff"), mock.patch.object(lane, "_health_ping"),
+        mock.patch.object(lane, "_heal_models"), mock.patch.object(lane, "_maybe_poll_feedback"),
+        mock.patch.object(lane, "_maybe_heartbeat"),
+    ):
+        lane.run()
+    assert lane.schedule is fallback and lane._fallback_schedule is None
+
+
+def test_fast_ping_covers_the_two_lost_finds(tmp_path):
+    assert _pings(tmp_path, "Brunello cucinelli cashmere made in Italy", 20, size="M")
+    assert _pings(tmp_path, "Ralph Lauren Purple Label Quarter-Zip Sweater – Large", 33)
+    assert not _pings(tmp_path, "Ralph Lauren Purple Label Quarter-Zip Sweater – Large", 45)
+
+
+def test_fast_ping_skips_worn_out_and_overpriced(tmp_path):
+    assert not _pings(tmp_path, "Brioni Brown button up", 8, condition="Satisfactory")
+    assert not _pings(tmp_path, "Ermenegildo Zegna cotton mandarin men's orange cotton sweater", 25)
+    # Still wanted: a cheaper Zegna knit, and any elite-house knit up to $60.
+    assert _pings(tmp_path, "Ermenegildo Zegna Men's Sweater", 20)
+    assert _pings(tmp_path, "Brioni wool sweater", 55)
+
+
+@pytest.mark.parametrize("title", [
+    "Tom Ford Aviators Cliff (TF450 / FT0450) Authentic", "Tom Ford TF 5178 black",
+])
+def test_eyewear_without_the_word_glasses(title):
+    assert fast._VINTED_EYEWEAR.search(title)
+
+
+def test_aviator_jacket_is_not_eyewear():
+    assert not fast._VINTED_EYEWEAR.search("Tom Ford shearling aviator jacket")
+    blocked = fast._ai_lone_tailoring_reason("Tom Ford Cliff aviator sunglasses in a case.", "other")
+    assert "eyewear" in blocked
+    assert fast._ai_lone_tailoring_reason("A navy sweater; the model wears sunglasses.", "knitwear") is None
+
+
+def test_suits_stop_at_43_and_canali_proposta_is_out():
+    def reason(title, size):
+        listing = {"title": title, "size": size}
+        return fast._off_size_reason(listing, "tailoring") or fast._menswear_shape_reason(
+            listing, "canali", "tailoring")
+
+    assert reason("Canali Milano Pinstripe 2-Piece Suit US 44R", "44R")
+    assert reason("Canali Milano 2-Piece Suit", "54")
+    assert reason("Canali Milano Pinstripe 2-Piece Suit US 42R", "42R") is None
+    assert "Proposta" in reason("Canali Proposta Mens Italian Wool Suit 2 Piece", "42R")

@@ -33,7 +33,7 @@ FAKE_FLOORS = CONFIG.get("EBAY_TOP5_FAKE_PRICE_FLOORS", {
 # hold the trial to its own small cap (stricter than AI_PAID_MONTHLY_BUDGET_USD).
 AI_BUDGET_USD = float(CONFIG.get("EBAY_TOP5_AI_BUDGET_USD", 2.0))
 # Reasons a title alone can't settle: judge them again after getItem adds size and description.
-SIZE_EVIDENCE = {"size missing or does not fit", "suit is not a 40-44 R/L (EU 50-54)",
+SIZE_EVIDENCE = {"size missing or does not fit", "suit is not a 40-43 R/L (EU 50-52)",
                  "suit size only in the description"}
 # ponytail: flat hourly getItem cap; searches use ~96 calls/h of eBay's daily Browse quota.
 DETAILS_PER_HOUR = int(CONFIG.get("EBAY_TOP5_DETAILS_PER_HOUR", 60))
@@ -240,7 +240,7 @@ class EbayTop5:
         if _TEE.search(title) or not (GARMENT.search(title) or shirt):
             return brand, category, "not a wanted garment"
         # Audit 11-20: the R/L-only suit check here rejected "Kiton suit size 52"; the
-        # shared _menswear_shape_reason above already applies Vinted's bare 40-44/50-54
+        # shared _menswear_shape_reason above already applies Vinted's bare 40-43/50-52
         # check (fast._VINTED_SUIT_SIZE), so it is the only suit-size gate now.
         # Audit 11-20: an unstated collar is unknown, not a reject; a stated one must be 16.5.
         collar = _collar(listing) if shirt else None

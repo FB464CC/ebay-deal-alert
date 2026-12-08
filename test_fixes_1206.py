@@ -141,7 +141,8 @@ def test_hickey_freeman_loro_piana_suits_alert_only_in_42():
     assert _hickey_blocked(tag="42 L") is None
     for size in ("44R", "40R", "42S", "42 Short", "41R"):
         assert "not a 42R/42L" in _hickey_blocked(size=size), size
-    assert "not a 42R/42L" in _hickey_blocked(tag="44R")
+    assert "not a 42R/42L" in _hickey_blocked(tag="43R")
+    assert "not a 40-43" in _hickey_blocked(tag="44R")
     assert "below Great Deal" in _hickey_blocked(paid=101)
     # No blazers (owner 12-06), no other cloth.
     assert "only full suits" in _hickey_blocked(title="Hickey Freeman Loro Piana 100% Cashmere 42R Tan Blazer")

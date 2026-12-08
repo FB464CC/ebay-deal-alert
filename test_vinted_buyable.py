@@ -67,7 +67,7 @@ def test_suit_label_short_or_off_size_vetoes_even_when_typed_size_fits():
     veto = fast.VintedFastLane._strong_look_veto_reason
     for tag in ("7-50 C Drop 7", "50 C", "52/C", "50 Corto", "50 Drop 7 C", "40S",
                 "40 Short", "56 R", "38R", "25"):
-        assert "suit label is not a 40-44" in (veto(None, _suit_view(tag)) or ""), tag
+        assert "suit label is not a 40-43" in (veto(None, _suit_view(tag)) or ""), tag
     for tag in ("42R", "52", "EU 52 L", "50 Drop 7 R", "US 42 / EU 52", "40L", None,
                 "not readable", "L"):
         assert "suit label" not in (veto(None, _suit_view(tag)) or ""), tag
@@ -80,7 +80,7 @@ def test_suit_pants_waist_in_title_no_longer_hides_a_short_label():
     # check never saw the jacket size on "suit ... pants 34" titles.
     veto = fast.VintedFastLane._strong_look_veto_reason
     view = _suit_view("50 C", "Zegna suit 40R jacket and pants 34")
-    assert "suit label is not a 40-44" in veto(None, view)
+    assert "suit label is not a 40-43" in veto(None, view)
 
 
 def test_strong_prompt_asks_for_the_whole_size_code():
@@ -128,7 +128,7 @@ def test_suit_label_short_code_must_sit_beside_the_size():
     # Italian "Corta" let a short through.
     veto = fast.VintedFastLane._strong_look_veto_reason
     for tag in ("50 C", "52/C", "50 Corto", "52 Corta", "7-50 C Drop 7", "44S"):
-        assert "suit label is not a 40-44" in (veto(None, _suit_view(tag)) or ""), tag
+        assert "suit label is not a 40-43" in (veto(None, _suit_view(tag)) or ""), tag
     for tag in ("42 R Made in U.S.A.", "U.S. 42 R", "42R (U.S.)", "42R Super 120's"):
         assert "suit label" not in (veto(None, _suit_view(tag)) or ""), tag
 

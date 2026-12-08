@@ -293,7 +293,7 @@ def test_suit_with_size_only_in_item_specifics_reaches_details(tmp_path, monkeyp
     bot._judge(conn, "token", item, False, bot.clock() + 300)
     assert get.call_count == 1
     reason = conn.execute("SELECT reason FROM judged").fetchone()
-    assert reason is None or "40-44" not in reason[0], reason
+    assert reason is None or "40-43" not in reason[0], reason
     conn.close()
 
 
