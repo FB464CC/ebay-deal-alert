@@ -39,15 +39,13 @@ def _gaps(schedule):
     }
 
 
-def test_live_text_feeds_get_most_of_the_request_budget(tmp_path):
-    # One slot is ~1 s. Before: these houses 17 s, Purple Label and PM 70 s.
+def test_one_brand_search_covers_every_house_every_three_reads(tmp_path):
+    # One slot is ~1 s. The text feeds stay for items without a brand tag.
     gaps = _gaps(_lane(tmp_path).schedule)
-    assert gaps["feed-text-cucinelli"] <= 11 and gaps["feed-text-loro piana"] <= 11
-    assert gaps["feed-text-purple label"] <= 12 and gaps["feed-text-peter millar"] <= 12
-    assert gaps["feed-text-zegna"] <= 14 and gaps["feed-text-kiton"] <= 14
-    # The brand page never goes over its ~30/min limit, and nothing is dropped.
-    assert 3 <= gaps["feed-brands"] <= 6
-    assert max(gaps.values()) <= 80
+    assert gaps["feed-brands"] == 3
+    assert gaps["feed-text-cucinelli"] <= 14 and gaps["feed-text-loro piana"] <= 14
+    assert gaps["feed-text-purple label"] <= 16 and gaps["feed-text-zegna"] <= 18
+    assert max(gaps.values()) <= 100 and "feed-shelf" in gaps
     assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
 
 
@@ -203,3 +201,98 @@ def test_each_read_asks_with_a_new_cap_until_vinted_refuses(tmp_path):
     assert len(set(caps)) == 99 and min(caps) > 250 and max(caps) < 251
     lane._fresh_reads = False
     assert lane._fresh_cap(feed) == 250
+
+
+def _page(*tags):
+    return mock.Mock(status=200, json=lambda: {"items": [
+        {**_row(50), "id": n, "item_box": {"first_line": tag}} for n, tag in enumerate(tags, 1)]})
+
+
+def test_brand_search_notices_when_vinted_ignores_the_filter(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    feed = {"id": "feed-brands", "brand_ids": [1, 2], "max_price": 250}
+    lane.session = mock.Mock()
+    lane.session.get.return_value = _page("Zegna", "Ralph Lauren Purple Label", "Kiton")
+    status, items = lane._brand_catalog_request(feed)
+    assert status == 200 and len(items) == 3 and lane._fresh_reads
+    lane.session.get.return_value = _page("Shein", "Zara", "Kiton")
+    assert lane._brand_catalog_request(feed) == (200, None) and not lane._fresh_reads
+    with mock.patch.object(lane, "_ntfy") as ntfy:
+        lane._health_ping()
+    assert "slower one" in ntfy.call_args.args[1]
+
+
+@pytest.mark.parametrize("kind", ["brands", "text"])
+def test_any_refusal_goes_back_to_the_old_searches(tmp_path, kind):
+    lane = _lane(tmp_path, run_seconds=0.2)
+    fallback = lane._fallback_schedule
+    lane.schedule = [step for step in lane.schedule if step[0] == kind]
+    (tmp_path / "s.json").write_text(json.dumps({"searches": {}}))
+    with (
+        mock.patch.object(lane, "_catalog_request", return_value=(429, None)),
+        mock.patch.object(lane, "_backoff") as backoff, mock.patch.object(lane, "_health_ping"),
+        mock.patch.object(lane, "_heal_models"), mock.patch.object(lane, "_maybe_poll_feedback"),
+        mock.patch.object(lane, "_maybe_heartbeat"),
+        mock.patch.object(lane, "_brand_catalog_request", side_effect=lambda feed: (
+            lane._catalog_request(feed) if lane._fresh_reads else (200, []))),
+    ):
+        lane.run()
+    assert backoff.called and lane.schedule is fallback and not lane._fresh_reads
+
+
+def test_price_cut_is_noticed_across_runs_and_feeds(tmp_path):
+    fast._save_state(tmp_path / "s.json", {"searches": {}, "row_prices": {"7": 190.0, "8": "bad"}})
+    state = fast._load_state(tmp_path / "s.json")
+    assert state["row_prices"] == {"7": 190.0}
+    lane = _lane(tmp_path, searches=[])
+    lane._row_price = state["row_prices"]
+    conn = fast.engine.init_db(tmp_path / "d.db")
+    fast.engine.mark_seen(conn, "vinted:7")
+    # New to this feed (so already queued once), cheaper than the last run saw it.
+    assert lane._price_cuts(conn, [_row(25)], [_row(25)]) == []
+    assert fast.engine.is_new(conn, "vinted:7")
+    conn.close()
+
+
+def test_mens_title_beats_a_womens_format_size():
+    def reason(title):
+        return fast._menswear_shape_reason({"title": title, "size": "L / US 12-14"}, "zegna", "knitwear")
+    assert reason("Zegna Men's wool sweater") is None
+    assert "women" in reason("Zegna wool sweater") and "women" in reason("Women's Zegna sweater")
+
+
+def test_fast_title_leads_with_price_size_and_value(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    result = {"item_price": 20.0, "listing": {
+        "itemId": "vinted:1", "title": "Brunello Cucinelli Men's Cashmere Sweater", "size": "L",
+        "condition": "Very good", "price": {"value": "20"}, "itemWebUrl": "https://www.vinted.com/items/1"}}
+    fast._vinted_brand_and_floor(result)
+    with mock.patch.object(lane, "_ntfy") as ntfy:
+        lane._maybe_instant_alert(result, "knitwear")
+    title = ntfy.call_args.args[0]
+    assert title.startswith("FAST $20 L, sells ~$250: Brunello") and title.lower().count("cucinelli") == 1, title
+
+
+def test_brand_search_outage_falls_back_to_the_web_page_and_heals(tmp_path):
+    # Review 12-08: a timeout or 500 on the one brand search left it blind all run.
+    lane = _lane(tmp_path, searches=[], sleeper=lambda _s: None)
+    feed = {"id": "feed-brands", "brand_ids": [1], "max_price": 250}
+    lane.session = mock.Mock()
+    lane.session.get.return_value = mock.Mock(status=500, body="")
+    for _ in range(4):
+        lane._brand_catalog_request(feed)
+    urls = [call.args[0] for call in lane.session.get.call_args_list]
+    assert [url == fast.VINTED_WEB_CATALOG_URL for url in urls] == [False, False, False, True]
+    lane.session.get.return_value = _page("Zegna")
+    assert len(lane._brand_catalog_request(feed)[1]) == 1 and lane._fresh_reads
+
+
+def test_small_repeated_cuts_add_up(tmp_path):
+    lane = _lane(tmp_path, searches=[])
+    conn = fast.engine.init_db(tmp_path / "d.db")
+    price, judged = 190.0, 0
+    for _ in range(18):
+        judged += len(lane._price_cuts(conn, [_row(price)], []))
+        price *= 0.9
+    assert judged >= 8
+    conn.close()

@@ -1405,12 +1405,12 @@ def test_instant_alert_only_for_luxury_apparel_at_giveaway_price(tmp_path, monke
             headers = post.call_args.kwargs["headers"]
             assert headers["Priority"] == "5"
             assert headers["Title"].startswith("FAST ")
-            assert " M: " in headers["Title"]  # size survives iOS body truncation
+            assert headers["Title"].startswith(f"FAST ${price:g} M")  # size survives iOS body truncation
             # The owner's all-in includes 8% tax, not just list + fee + shipping.
             body = post.call_args.kwargs["data"]
             body = body.decode("utf-8") if isinstance(body, bytes) else body
             all_in = (price + fast.engine.get_shipping_cost(_listing)) * 1.08
-            assert f"(~${all_in:.0f} all-in)" in body, (title, body)
+            assert f"~${all_in:.0f} all-in" in body, (title, body)
 
 
 def test_alert_watch_times_a_listing_leaving_the_feed(tmp_path, caplog):
@@ -1723,6 +1723,13 @@ def test_slow_ai_call_keeps_polling_the_brand_feed(tmp_path):
 
 def test_brand_feed_asks_for_mens_catalog_with_short_timeout(tmp_path):
     lane = _lane(tmp_path)
+    lane.session = mock.Mock()
+    lane.session.get.return_value = mock.Mock(status=200, body="")
+    lane._brand_catalog_request({"brand_ids": [1, 2], "max_price": 250})
+    kwargs = lane.session.get.call_args.kwargs
+    assert kwargs["params"]["attribute_ids[catalog]"] == 5
+    assert kwargs["params"]["attribute_ids[brand]"] == "1,2" and kwargs["timeout"] == 4
+    lane._fresh_reads = False  # after a refusal: the web page
     lane.session = mock.Mock()
     lane.session.get.return_value = mock.Mock(status=200, body="")
     lane._brand_catalog_request({"brand_ids": [1, 2], "max_price": 250})
@@ -4643,6 +4650,7 @@ def test_brand_catalog_stays_under_30_requests_a_minute(tmp_path):
         run_seconds=1, clock=lambda: now[0],
         sleeper=lambda seconds: now.__setitem__(0, now[0] + seconds),
     )
+    lane._fresh_reads = False  # the web page's own limit
     lane.session = mock.Mock()
     lane.session.get.return_value = mock.Mock(status=500)
     starts = []

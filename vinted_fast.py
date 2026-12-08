@@ -35,14 +35,24 @@ import platforms as marketplaces
 VINTED_FAST_POLL_SECONDS = float(engine._CONFIG.get("VINTED_FAST_POLL_SECONDS", 4))
 VINTED_FAST_PAGE_SIZE = 24
 # Combined feeds replace the one-search-per-tick rotation (38 searches x 4s =
-# every search refreshed only every ~2.5 min). svc-catalogue ignores every
-# brand filter spelling, but the web catalog page applies brand_ids[] and
-# embeds its 96 newest items in the flight payload, so one request watches
-# every luxury brand. Text feeds cover poker and brands without an id; each
+# every search refreshed only every ~2.5 min). One request watches every
+# luxury brand: the JSON search with attribute_ids[brand] (Vinted renamed the
+# filter in September; live test 12-08, all 12 ids returned only their brand),
+# or, after a refusal, the slower web catalog page with brand_ids[]. Text feeds cover poker and brands without an id; each
 # new item is routed back to the saved search whose caps/filters it meets.
 VINTED_WEB_CATALOG_URL = "https://www.vinted.com/catalog"
 VINTED_BRAND_FEED_IDS = [int(i) for i in engine._CONFIG.get("VINTED_BRAND_FEED_IDS", [])]
 VINTED_BRAND_FEED_MAX_PRICE = engine._CONFIG.get("VINTED_BRAND_FEED_MAX_PRICE")
+# Seller-picked brand tags behind VINTED_BRAND_FEED_IDS. An unknown filter name
+# is ignored without an error, so a page of other brands means it was renamed.
+VINTED_BRAND_FEED_TAGS = frozenset({
+    "ermenegildo zegna", "zegna", "loro piana", "brunello cucinelli", "kiton", "brioni", "isaia",
+    "canali", "peter millar", "brooks brothers", "tom ford", "ralph lauren purple label",
+})
+# Sweaters only, top houses, low cap: 96 rows reach back weeks, so a price cut
+# on an old listing is seen. One read per cycle.
+VINTED_SHELF_FEED = engine._CONFIG.get("VINTED_SHELF_FEED")
+VINTED_ROW_PRICES_MAX = 40000
 VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # Polls of the brand feed per text-feed poll. Keep 1: the www.vinted.com
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
@@ -1823,7 +1833,10 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return f"collar {collar:g} won't fit (owner wears 16.5)"
     if _VINTED_BEAUTY.search(title):
         return "fragrance/beauty/packaging item in a menswear search"
-    if _VINTED_NOT_MENS.search(sized):
+    # 12-08: this undid the 11-25 rule that a men's title beats a women's-format size.
+    mens = (_MENS_TITLE.search(title) and not _WOMENS_TITLE.search(title)
+            and _WOMENS_FORMAT_SIZE.match(str(listing.get("size") or "")))
+    if _VINTED_NOT_MENS.search(title if mens else sized):
         return "women's/kids sizing, not menswear"
     houses = [
         brand for brand in VINTED_MIN_RESALE_BY_BRAND
@@ -2216,6 +2229,10 @@ def _load_state(path):
         result["feedback_cursor"] = state["feedback_cursor"]
     if isinstance(state.get("feedback_seen"), list):
         result["feedback_seen"] = [s for s in state["feedback_seen"] if isinstance(s, str)]
+    if isinstance(state.get("row_prices"), dict):
+        result["row_prices"] = {
+            k: v for k, v in state["row_prices"].items() if isinstance(v, (int, float))
+        }
     if isinstance(state.get("alerts_today"), dict):
         result["alerts_today"] = state["alerts_today"]
     if isinstance(state.get("heartbeat_sent"), str):
@@ -2535,6 +2552,7 @@ def _weighted_order(texts, text_feeds):
 def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, brand_slots=None):
     """Brand feed, then a run of text feeds. An explicit brand_slots gives the
     old k-brand-reads-per-text rotation (the fallback after a text 429)."""
+    shelf = VINTED_SHELF_FEED if brand_ids is None and brand_slots is None else None
     brand_ids = VINTED_BRAND_FEED_IDS if brand_ids is None else brand_ids
     text_feeds = VINTED_TEXT_FEEDS if text_feeds is None else text_feeds
     brand_max_price = VINTED_BRAND_FEED_MAX_PRICE if brand_max_price is None else brand_max_price
@@ -2569,6 +2587,8 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
             order.append(texts[start + cycle - 1])
     else:
         order = _weighted_order(texts, text_feeds)
+    if shelf:
+        order.append(("brands", {"id": "feed-shelf", **shelf}))
     schedule = []
     slots = VINTED_BRAND_SLOTS_PER_TEXT if brand_slots is None else brand_slots
     run = VINTED_TEXT_SLOTS_PER_BRAND if brand_slots is None else 1
@@ -3445,7 +3465,10 @@ class VintedFastLane:
         self._first_feed = {}
         self._read_turn = Counter()  # text feed id -> reads this run
         self._fresh_reads = True
-        self._row_price = {}  # raw id -> lowest price a feed row showed this run
+        self._row_price = {}  # raw id -> price at first sight or last acted-on cut; kept across runs
+        self._row_touched = set()
+        self._brand_misses = 0
+        self._last_brand_web = False
         self._alert_watch = {}
         self._last_feedback_poll = None
         self._feedback_thread = None
@@ -4355,9 +4378,7 @@ class VintedFastLane:
         # Shipping cost already carries the buyer fee; the owner's all-in adds 8% tax.
         all_in = (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)
         message = (
-            f"${price:g} (~${all_in:.0f} all-in) {title}\n{details}\n"
-            "Unverified: seller and photo checks still running. Buy at list "
-            "now; an offer risks losing it."
+            f"~${all_in:.0f} all-in · {details}\n{title}\nNot checked yet: seller, photos."
             + ("\nCheck photos: crown under the back collar, no club logo."
                if pm_top else "")
             # Owner 11-20: French cuffs / suit waist notes reach the FAST ping too.
@@ -4367,9 +4388,10 @@ class VintedFastLane:
         logger.info("vinted-fast instant alert: $%g %s %s", price, brand, _item_hash(listing.get("itemId")))
         self._ntfy(
             # iOS push cuts long bodies, so size goes in the title.
-            f"FAST {brand} ${price:g}"
+            f"FAST ${price:g}"
             + (f" {listing['size']}" if listing.get("size") else "")
-            + f": {title[:50]}",
+            + (f", sells ~${row[0]:g}" if row is not None else "")
+            + f": {brand} " + re.sub(re.escape(brand), "", title, flags=re.IGNORECASE).strip(" -:")[:40],
             message, "5", "zap",
             listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
             item_id=listing.get("itemId"),
@@ -4635,6 +4657,8 @@ class VintedFastLane:
         if total >= 20 and ok < total / 2:
             worst = max((s for s in statuses if not s.startswith("2")), key=statuses.get)
             problems.append(f"only {ok} of {total} Vinted requests worked (mostly {worst})")
+        if not self._fresh_reads:
+            problems.append("Vinted refused or changed the fast search, so the slower one was used")
         if ai_unavailable >= 3:
             problems.append(f"{ai_unavailable} items had no AI check available")
         if problems:
@@ -4979,7 +5003,26 @@ class VintedFastLane:
         return " · ".join(parts) or "no price estimate available"
 
     def _brand_catalog_request(self, feed):
-        """One web-catalog request covering every brand id in the feed."""
+        """One request covering every brand id in the feed."""
+        if self._fresh_reads and self._brand_misses < 3:
+            self._last_brand_web = False
+            status, items = self._catalog_request(feed)
+            self._last_brand_poll = self._last_request_started
+            if not items:  # these brands are never really empty
+                self._brand_misses += 1
+                return status, None
+            self._brand_misses = 0
+            tags = [str((i.get("item_box") or {}).get("first_line") or "").strip().lower()
+                    for i in items if isinstance(i, dict)]
+            if sum(tag in VINTED_BRAND_FEED_TAGS for tag in tags) * 2 < len(tags):
+                logger.warning("vinted-fast brand filter ignored by Vinted; back to the web page this run")
+                self._fresh_reads = False
+                return status, None
+            if feed.get("id") != "feed-shelf":
+                self._update_alert_watch(items)
+            return status, items
+        self._last_brand_web = True
+        self._brand_misses = 0  # one web read, then try the fast search again
         if self._last_brand_poll is not None:
             wait = self._last_brand_poll + VINTED_BRAND_MIN_GAP_SECONDS - self.clock()
             if wait > 0:
@@ -4994,7 +5037,7 @@ class VintedFastLane:
         params = [("brand_ids[]", brand_id) for brand_id in feed["brand_ids"]]
         # Men's catalog only (live check 11-03: drops ~18% of rows, all women's,
         # kids' or homeware, before they cost an item-page request).
-        params += [("catalog[]", 5), ("order", "newest_first")]
+        params += [("catalog[]", feed.get("catalog", 5)), ("order", "newest_first")]
         if feed.get("max_price") is not None:
             params += [("price_to", feed["max_price"]), ("currency", "USD")]
         self._reserve_request()
@@ -5025,7 +5068,7 @@ class VintedFastLane:
         items = parse_web_catalog_items(body)
         if items is None:
             logger.warning("vinted-fast brand feed page had no item payload")
-        else:
+        elif feed.get("id") != "feed-shelf":
             self._update_alert_watch(items)
         return status, items
 
@@ -5132,6 +5175,8 @@ class VintedFastLane:
         try:
             self._process_item(conn, main_conn, item, target, deadline)
         except VintedRequestBlocked:
+            # A price cut is not "new" to the restored cursor, so ask for it by id.
+            self._retry_due.add(f"vinted:{_raw_vinted_item_id(item)}")
             raise  # not marked seen: the poll after the backoff retries it
         except Exception:
             # Sweep 12-02: an error must not leave a FAST ping with no follow-up.
@@ -5170,34 +5215,6 @@ class VintedFastLane:
         self._read_turn[feed.get("id")] += 1
         return round(feed["max_price"] + (turn % 99 + 1) / 100, 2) if self._fresh_reads else feed["max_price"]
 
-    def _probe_brand_filter(self):
-        """TEMPORARY 12-08: does the JSON search take attribute_ids[brand] now?"""
-        ids = [str(i) for i in VINTED_BRAND_FEED_IDS]
-        tests = [("all", ",".join(ids), "5", 250), ("knits", ",".join(ids), "79", 100)]
-        tests += [(i, i, "5", 250) for i in ids]
-        for name, brands, catalog, cap in tests:
-            self._reserve_request()
-            if self.session is None:
-                self.session = marketplaces._get_vinted_session()
-            try:
-                response = self.session.get(marketplaces.VINTED_CATALOG_URL, params={
-                    "attribute_ids[brand]": brands, "attribute_ids[catalog]": catalog,
-                    "order": "newest_first", "per_page": 96, "page": 1,
-                    "price_to": cap, "currency": "USD",
-                }, headers=marketplaces._vinted_catalog_headers(), timeout=marketplaces.HTTP_TIMEOUT)
-                status = _response_status(response)
-                items = response.json().get("items") or [] if status == 200 else []
-            except Exception as exc:
-                logger.warning("vinted-fast probe %s failed: %s", name, type(exc).__name__)
-                continue
-            rows = [(int(i["id"]), (i.get("item_box") or {}).get("first_line"), (i.get("price") or {}).get("amount"),
-                     str(i.get("title"))[:50]) for i in items if isinstance(i, dict)]
-            logger.info("vinted-fast probe %s: HTTP %s rows %s ids %s..%s brands %s first %s", name, status, len(rows),
-                        max((r[0] for r in rows), default=0), min((r[0] for r in rows), default=0),
-                        Counter(r[1] for r in rows).most_common(14), rows[:3])
-            if status in {401, 403, 429}:
-                return
-
     def _catalog_request(self, search):
         if self.session is None:
             # The bootstrap is a Vinted request too: a failed one must not
@@ -5215,6 +5232,13 @@ class VintedFastLane:
             "per_page": VINTED_FAST_PAGE_SIZE,
             "page": 1,
         }
+        if search.get("brand_ids"):
+            del params["search_text"]
+            params.update({
+                "attribute_ids[brand]": ",".join(map(str, search["brand_ids"])),
+                "attribute_ids[catalog]": search.get("catalog", 5),  # 5 = men's
+                "per_page": 96,
+            })
         if search.get("max_price") is not None:
             params["price_to"] = self._fresh_cap(search)
             params["currency"] = "USD"
@@ -5225,7 +5249,7 @@ class VintedFastLane:
                 marketplaces.VINTED_CATALOG_URL,
                 params=params,
                 headers=marketplaces._vinted_catalog_headers(),
-                timeout=marketplaces.HTTP_TIMEOUT,
+                timeout=VINTED_BRAND_FEED_TIMEOUT if search.get("brand_ids") else marketplaces.HTTP_TIMEOUT,
             )
         except Exception as exc:
             logger.warning("vinted-fast request failed for %s: %s", search.get("id"), exc)
@@ -5550,13 +5574,16 @@ class VintedFastLane:
             if not raw or not price or key in self._claimed_items:
                 continue
             old = self._row_price.get(raw)
-            self._row_price[raw] = min(price, old or price)
-            if (old and price <= old * 0.85 and raw not in new_ids
-                    and key not in self._alerted_item_ids):
+            self._row_touched.add(raw)
+            cut = old and price <= old * 0.85 and key not in self._alerted_item_ids
+            if not old or cut:
+                self._row_price[raw] = price
+            if cut:
                 conn.execute("DELETE FROM seen WHERE item_id = ?", (key,))
                 conn.commit()
                 logger.info("vinted-fast price cut: $%.2f -> $%.2f %s", old, price, _item_hash(key))
-                cuts.append(item)
+                if raw not in new_ids:
+                    cuts.append(item)
         return cuts
 
     def _note_sellers(self, items):
@@ -5992,6 +6019,7 @@ class VintedFastLane:
         if str(os.environ.get("OPENROUTER_API_KEY") or "").strip():
             self._heal_models()
         state = self._state = _load_state(self.state_path)
+        self._row_price = state.setdefault("row_prices", {})
         lane_conn = engine.init_db(self.seen_db_path)
         main_conn = _main_seen_connection(
             self.main_seen_db_path, self.seen_db_path
@@ -6024,8 +6052,6 @@ class VintedFastLane:
         )
         # Only while the lane runs, so the engine's own callers/tests are untouched.
         engine._download_listing_image = _cached_download_listing_image
-        if os.environ.get("GITHUB_RUN_ID") and not self.dry_run:
-            self._probe_brand_filter()
         # Armed before the first poll too: _summary() only re-arms after a pass.
         faulthandler.dump_traceback_later(VINTED_FAST_STALL_SECONDS, exit=True)
         try:
@@ -6037,6 +6063,7 @@ class VintedFastLane:
                     # durable feed cursor so the next poll can retry it.
                     state.clear()
                     state.update(_load_state(self.state_path))
+                    state["row_prices"] = self._row_price
                     totals["backoffs"] += 1
                     self._backoff(deadline)
                     continue
@@ -6056,7 +6083,7 @@ class VintedFastLane:
                 else:
                     status, items = self._catalog_request(search)
                 totals["requests"] += 1
-                if kind == "brands" and status == 429:
+                if kind == "brands" and status == 429 and (not self._fresh_reads or self._last_brand_web):
                     totals["backoffs"] += 1
                     self._pause_brand_feed()
                     self._summary()
@@ -6064,12 +6091,12 @@ class VintedFastLane:
                 if kind == "brands" and items is not None:
                     self._brand_streak = 0
                 if status in {403, 429}:
-                    if status == 429 and kind == "text" and self._fallback_schedule:
+                    if self._fallback_schedule:
                         # The text API took the 1:1 rate for weeks without a 429.
                         self.schedule, self._fallback_schedule = self._fallback_schedule, None
-                        logger.warning("vinted-fast text feed 429; back to the 1:1 schedule this run")
-                    if kind == "text":
-                        self._fresh_reads = False  # Vinted pushed back: plain searches for the rest of the run
+                        logger.warning("vinted-fast refused; back to the 1:1 schedule this run")
+                    # Vinted pushed back: plain searches and the web brand page for the rest of the run.
+                    self._fresh_reads = False
                     totals["backoffs"] += 1
                     self._backoff(deadline)
                     self._summary()
@@ -6162,6 +6189,9 @@ class VintedFastLane:
                     self._backoff(deadline)
                     self._pending_block = None
                 else:
+                    extra = max(0, len(self._row_price) - VINTED_ROW_PRICES_MAX)
+                    for raw in sorted(set(self._row_price) - self._row_touched, key=_numeric_id_key)[:extra]:
+                        del self._row_price[raw]
                     with self._state_lock:
                         _save_state(self.state_path, state)
             faulthandler.cancel_dump_traceback_later()

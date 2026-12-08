@@ -15,7 +15,7 @@ def test_mirror_off_without_secrets(monkeypatch):
     assert engine.telegram_mirror("t", "m") is False
 
 
-def test_photo_failure_falls_back_to_text(monkeypatch):
+def test_words_go_before_the_photo(monkeypatch):
     calls = []
 
     def fake_post(url, timeout, data):
@@ -25,5 +25,6 @@ def test_photo_failure_falls_back_to_text(monkeypatch):
     monkeypatch.setattr(engine, "TELEGRAM_CHAT_ID", "42")
     monkeypatch.setattr(engine.requests, "post", fake_post)
     engine._telegram_send("STEAL x\nbody", "https://v/1", "https://img/1.jpg")
-    assert [c[0] for c in calls] == ["sendPhoto", "sendMessage"]
-    assert '"url": "https://v/1"' in calls[1][1]["reply_markup"]
+    assert [c[0] for c in calls] == ["sendMessage", "sendPhoto"]
+    assert calls[0][1]["text"].endswith("\nhttps://v/1") and "reply_markup" not in calls[0][1]
+    assert calls[1][1]["disable_notification"] == "true"

@@ -8788,8 +8788,8 @@ def _ntfy_is_configured():
     return bool(NTFY_TOPIC and not NTFY_TOPIC.startswith("REPLACE_ME"))
 
 
-# Owner 11-19: ntfy's iOS app still drops some alerts (0 failed posts in the
-# logs, so the loss is phone-side). Telegram is a free second channel. Off
+# Owner 11-19: ntfy still drops some alerts. 12-08: ntfy.sh loses iPhone pushes in
+# part of most hours, ending at :23, while the post returns OK (ntfy issue 2249). Telegram is a free second channel. Off
 # unless both secrets are set; never delays or breaks the ntfy send.
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -8801,22 +8801,25 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
     api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
     extra = {"disable_notification": "true"} if silent else {}
     if url:
-        # A button opens the Vinted app in one tap; no link preview to load.
-        extra["reply_markup"] = json.dumps(
-            {"inline_keyboard": [[{"text": "Open listing", "url": url}]]})
+        # 12-08: a button first asks "Open this link?"; a plain link doesn't.
+        text = f"{text[:3500]}\n{url}"
     try:
-        if image_url:
-            resp = requests.post(f"{api}/sendPhoto", timeout=10, data={
-                "chat_id": TELEGRAM_CHAT_ID, "photo": image_url,
-                "caption": text[:1024], **extra})
-            if resp.ok:
-                logger.info("telegram mirror sent (photo): %s", (text.split() or [""])[0][:12])
-                return
-        requests.post(f"{api}/sendMessage", timeout=10, data={
-            "chat_id": TELEGRAM_CHAT_ID, "text": text[:4096],
-            "link_preview_options": json.dumps({"is_disabled": True}), **extra,
-        }).raise_for_status()
+        # Words first: the photo made the buzz wait a median 1.3 s.
+        for attempt in range(2):
+            resp = requests.post(f"{api}/sendMessage", timeout=10, data={
+                "chat_id": TELEGRAM_CHAT_ID, "text": text[:4096],
+                "link_preview_options": json.dumps({"is_disabled": True}), **extra,
+            })
+            if resp.ok or attempt:
+                break
+            time.sleep(1)
+        resp.raise_for_status()
         logger.info("telegram mirror sent (text): %s", (text.split() or [""])[0][:12])
+        if image_url:
+            # Captioned, so two alerts at once can't swap photos.
+            requests.post(f"{api}/sendPhoto", timeout=10, data={
+                "chat_id": TELEGRAM_CHAT_ID, "photo": image_url,
+                "caption": text.splitlines()[0][:200], "disable_notification": "true"})
     except requests.exceptions.RequestException as exc:
         # The token sits in the URL, so log only the exception type.
         logger.warning("telegram mirror failed: %s", type(exc).__name__)

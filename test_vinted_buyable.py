@@ -119,7 +119,7 @@ def test_telegram_success_leaves_a_log_line(monkeypatch, caplog):
         engine._telegram_send("STEAL Zegna\nbody", "https://x")
     sent = [r.getMessage() for r in caplog.records if "telegram mirror sent" in r.getMessage()]
     # Owner 12-03 (sweep rec #22): the public log keeps the alert type only.
-    assert sent == ["telegram mirror sent (photo): STEAL",
+    assert sent == ["telegram mirror sent (text): STEAL",
                     "telegram mirror sent (text): STEAL"]
 
 
