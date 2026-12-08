@@ -333,3 +333,22 @@ def test_suit_trousers_named_only_in_the_description():
     for text in ("", "Navy wool, great condition", "Jacket only, no pants", "Looks great with grey dress pants or jeans",
                  "Pairs well with trousers.", "Suit jacket, pants not included", "Wool suit jacket"):
         assert "lone blazer" in _tailoring_veto("Zegna wool 42R", lone=True, description=text), text
+
+
+# Owner 12-08: a $9 "Peter Millar long sleeve wide plaid flannel" alerted at $45 resale.
+def test_flannel_and_plaid_long_sleeves_are_shirts():
+    shape = lambda title, brand="peter millar": fast._menswear_shape_reason({"title": title, "size": "L"}, brand, "other")
+    for title in ("Peter Millar long sleeve wide plaid flannel", "Men's Peter millar Italian Crafted Flannel XL",
+                  "Peter Millar plaid long sleeve", "Peter Millar long sleeve gingham"):
+        assert "dress shirt below" in shape(title), title
+    for title in ("Peter Millar Navy blue jacket lined with green flannel", "Peter Millar Blue Plaid Quarter-Zip long sleeve",
+                  "Peter Millar Crown Sport Flannel Merge Hybrid Jacket", "Peter Millar long sleeve plaid polo",
+                  "Peter Millar Navy Checkered Golf Vest", "Peter Millar Long Sleeve Tee"):
+        assert "dress shirt below" not in str(shape(title)), title
+    assert shape("Zegna plaid flannel long sleeve", "zegna") is None  # top houses' shirts stay wanted
+    photo = lambda summary, title="Peter Millar mens L": str(
+        fast._ai_lone_tailoring_reason(summary, "other", {"title": title, "size": "L"}, "peter millar"))
+    assert "dress shirt below" in photo("Standard Peter Millar casual plaid flannel shirt")
+    assert "dress shirt below" in photo("Plaid long-sleeve shirt in excellent condition")
+    assert "dress shirt below" not in photo("Navy merino sweater worn over a plaid shirt")
+    assert "dress shirt below" not in photo("Navy polo shirt")

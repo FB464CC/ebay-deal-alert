@@ -250,6 +250,21 @@ _VINTED_WOVEN_SHIRT = re.compile(
     r"|\bbutton[\s-]?(?:up|down)s?\b(?!.*\b(?:cardigan|sweater|vest|jacket|coat|polo)\b)",
     re.IGNORECASE,
 )
+# Owner 12-08: "Peter Millar long sleeve wide plaid flannel" alerted; the shirt rule
+# wanted the word "shirt" or "button". A flannel or plaid long sleeve with no other
+# garment named is a shirt.
+_FLANNEL_SHIRT = re.compile(
+    r"^(?!.*(?:\b(?:pants?|trousers?|slacks|chinos?|jeans|shorts|jackets?|shackets?|overshirts?|coats?"
+    r"|blazers?|suits?|vests?|gilets?|sweaters?|sweatshirts?|cardigans?|pullovers?|hood(?:ie|ed)"
+    r"|polos?|knit|merino|cashmere|hats?|caps?|scarf|ties?|lined|lining|robe|pa?jamas?)\b|\bzip))"
+    r".*(?:\bflannel|\b(?:plaid|gingham|check(?:s|ed|ered)?|windowpane|tattersall)\b.*\blong[\s-]?sleeve"
+    r"|\blong[\s-]?sleeve.*\b(?:plaid|gingham|check(?:s|ed|ered)?|windowpane|tattersall)\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+_AI_FLANNEL_SHIRT = re.compile(
+    r"\b(?:flannel|plaid|gingham|check(?:ed|ered)?)\s+(?:(?:long[\s-]sleeved?|cotton|casual|sport|flannel)\s+)*shirts?\b",
+    re.IGNORECASE,
+)
 _VINTED_ELITE_SHIRT_BRANDS = frozenset(
     {"brunello cucinelli", "kiton", "loro piana", "brioni"}
 )
@@ -1907,8 +1922,10 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     if (
         not _shirt_house(brand_key, title)
         and not _VINTED_POLO.search(title)
-        and _VINTED_WOVEN_SHIRT.search(title)
-        and _VINTED_HARD_WOVEN.search(title)
+        and (
+            _VINTED_WOVEN_SHIRT.search(title) and _VINTED_HARD_WOVEN.search(title)
+            or _FLANNEL_SHIRT.search(title)
+        )
     ):
         return "dress shirt below Brunello/Kiton/Loro Piana/Brioni/Zegna tier"
     return None
@@ -1954,7 +1971,14 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None):
         return "AI photos show an XL dress shirt: XL dress shirts won't fit (owner 11-18)"
     if (
         not _shirt_house(brand_key, listing.get("title"))
-        and _VINTED_AI_WOVEN_SHIRT.search(summary)
+        and (
+            _VINTED_AI_WOVEN_SHIRT.search(summary)
+            # A sweater shown over a plaid shirt is still a sweater.
+            or _AI_FLANNEL_SHIRT.search(summary) and not re.search(
+                r"\b(?:sweater|cardigan|jacket|overshirt|shacket|vest|pullover|hoodie)|\bzip",
+                f"{listing.get('title') or ''} {summary}", re.IGNORECASE,
+            )
+        )
         and not _VINTED_POLO.search(summary)
     ):
         return "AI photos show a dress shirt below Brunello/Kiton/Loro Piana/Brioni/Zegna tier"
