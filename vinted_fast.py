@@ -817,8 +817,8 @@ VINTED_OFFER_DAILY_CAP = 10  # per tier; offers leave 15 of the 25 for ones he p
 VINTED_OFFER_STEAL_RESERVE = 4  # last slots wait for a Steal at the asked price
 # 11-07/08: 12 of 18 offer/message alerts were PM pants and shorts listed at
 # $9-$20, a few dollars of saving each. Below this list price, skip both tiers.
-# Owner 11-20: no value floor, a $10 Zegna polo worth $35 can take a $6 offer;
-# set these in config.json to bring the old $25 / $12 tops floors back.
+# Owner 12-08: no offers under $20 list (0 of 28 bought in 30 days), which ends
+# his 11-20 "no floor". Set in config.json; full alerts are not affected.
 VINTED_OFFER_MIN_LIST = float(engine._CONFIG.get("VINTED_OFFER_MIN_LIST", 0))
 # Owner 11-10: offers are underused and polos rarely alert. PM polos list at
 # $10-$20, so tops got offers from $12; pants and shorts kept the $25 floor.

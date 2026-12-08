@@ -56,7 +56,7 @@ def test_owner_floor_is_30_since_11_23():
 
 @mock.patch.object(fast, "VINTED_RESALE_FLOOR_MAX", 0.0)  # mechanism with the floor off
 def test_resale_minimum_is_zero_except_brooks_brothers():
-    assert fast.VINTED_OFFER_MIN_LIST == fast.VINTED_OFFER_MIN_LIST_TOPS == 0
+    assert fast.VINTED_OFFER_MIN_LIST == fast.VINTED_OFFER_MIN_LIST_TOPS == 20  # owner 12-08
     for title in ("Ermenegildo Zegna polo", "Peter Millar Hat", "Loro Piana sweater"):
         assert fast._vinted_resale_minimum({"listing": {"title": title}}) == 0
     bb = {"listing": {"title": "Brooks Brothers wool suit"}}
@@ -82,7 +82,8 @@ def test_cap_of_40_restores_the_old_floor_reject(tmp_path):
     )
 
 
-def test_ten_dollar_zegna_polo_reaches_the_offer_path(tmp_path):
+def test_offer_path_starts_at_twenty_dollars(tmp_path):
+    # Owner 12-08: 0 of 28 offer alerts under $20 bought in 30 days.
     # 11-20: the $12 tops / $25 list floors stopped offers on cheap lists.
     # (At first look $55 / second look $35 a $10 list alerts outright; the
     # offer path is what runs when list fails a bar.)
@@ -99,7 +100,7 @@ def test_ten_dollar_zegna_polo_reaches_the_offer_path(tmp_path):
     lane = _lane(tmp_path)
     conn = engine.init_db(lane.seen_db_path)
     try:
-        for min_tops, reached in ((fast.VINTED_OFFER_MIN_LIST_TOPS, True), (12.0, False)):
+        for min_tops, reached in ((0.0, True), (fast.VINTED_OFFER_MIN_LIST_TOPS, False)):
             with mock.patch.object(fast, "VINTED_OFFER_MIN_LIST_TOPS", min_tops), \
                     mock.patch.object(fast, "_offer_view", return_value=None) as view:
                 assert not lane._try_offer_alert(conn, result, "golf", {}, {"query": "zegna"}, None)
