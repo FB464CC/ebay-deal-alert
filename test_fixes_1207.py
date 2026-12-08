@@ -1,6 +1,7 @@
 """Owner 12-07: two real finds sold before the ping, and a run of weak alerts."""
 
 import json
+import re
 from unittest import mock
 
 import pytest
@@ -340,15 +341,23 @@ def test_flannel_and_plaid_long_sleeves_are_shirts():
     shape = lambda title, brand="peter millar": fast._menswear_shape_reason({"title": title, "size": "L"}, brand, "other")
     for title in ("Peter Millar long sleeve wide plaid flannel", "Men's Peter millar Italian Crafted Flannel XL",
                   "Peter Millar plaid long sleeve", "Peter Millar long sleeve gingham"):
-        assert "dress shirt below" in shape(title), title
+        assert re.search("dress shirt below|flannel shirts are off", shape(title)), title
     for title in ("Peter Millar Navy blue jacket lined with green flannel", "Peter Millar Blue Plaid Quarter-Zip long sleeve",
                   "Peter Millar Crown Sport Flannel Merge Hybrid Jacket", "Peter Millar long sleeve plaid polo",
                   "Peter Millar Navy Checkered Golf Vest", "Peter Millar Long Sleeve Tee"):
         assert "dress shirt below" not in str(shape(title)), title
-    assert shape("Zegna plaid flannel long sleeve", "zegna") is None  # top houses' shirts stay wanted
+    assert shape("Zegna plaid long sleeve shirt", "zegna") is None  # top houses' shirts stay wanted
+    # "i dont think i need flannels at all from anywhere"
+    for title, brand in (("Zegna plaid flannel long sleeve", "zegna"), ("Brunello Cucinelli flannel shirt", "brunello cucinelli"),
+                         ("Loro Piana cashmere flannel button up shirt", "loro piana")):
+        assert "flannel shirts are off" in shape(title, brand), title
+    for title, brand in (("Zegna grey flannel suit 42R", "zegna"), ("Brunello Cucinelli flannel bomber jacket", "brunello cucinelli"),
+                         ("Loro Piana flannel wool sweater", "loro piana")):
+        assert "flannel" not in str(shape(title, brand)), title
+    assert "flannel" in fast._ai_lone_tailoring_reason("Soft plaid flannel shirt", "other", {"title": "Zegna mens L"}, "zegna")
     photo = lambda summary, title="Peter Millar mens L": str(
         fast._ai_lone_tailoring_reason(summary, "other", {"title": title, "size": "L"}, "peter millar"))
-    assert "dress shirt below" in photo("Standard Peter Millar casual plaid flannel shirt")
+    assert "flannels are off" in photo("Standard Peter Millar casual plaid flannel shirt")
     assert "dress shirt below" in photo("Plaid long-sleeve shirt in excellent condition")
     assert "dress shirt below" not in photo("Navy merino sweater worn over a plaid shirt")
     assert "dress shirt below" not in photo("Navy polo shirt")

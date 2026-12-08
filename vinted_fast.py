@@ -265,6 +265,21 @@ _AI_FLANNEL_SHIRT = re.compile(
     r"\b(?:flannel|plaid|gingham|check(?:ed|ered)?)\s+(?:(?:long[\s-]sleeved?|cotton|casual|sport|flannel)\s+)*shirts?\b",
     re.IGNORECASE,
 )
+# Owner 12-08: "i dont think i need flannels at all from anywhere". Shirts only:
+# flannel suits, jackets and knits keep their own rules.
+_FLANNEL_NAMED_SHIRT = re.compile(
+    r"\bflannel\s+(?:(?:plaid|check(?:ed|ered)?|cotton|casual|dress|sport|button[\s-]?(?:up|down)"
+    r"|long[\s-]sleeved?)\s+)*shirts?\b(?![\s/-]*jac)",
+    re.IGNORECASE,
+)
+
+
+def _is_flannel_shirt(title):
+    return bool(_FLANNEL_NAMED_SHIRT.search(title) or (
+        re.search(r"\bflannel", title, re.IGNORECASE) and _FLANNEL_SHIRT.search(title)
+    ))
+
+
 _VINTED_ELITE_SHIRT_BRANDS = frozenset(
     {"brunello cucinelli", "kiton", "loro piana", "brioni"}
 )
@@ -1919,6 +1934,8 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
                 f"trousers/shorts over ${VINTED_BOTTOMS_MAX_LIST:g} list "
                 "(owner has plenty; megasteals only)"
             )
+    if _is_flannel_shirt(title):
+        return "flannel shirts are off, any brand (owner 12-08)"
     if (
         not _shirt_house(brand_key, title)
         and not _VINTED_POLO.search(title)
@@ -1969,6 +1986,11 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None):
                           str(listing.get("title") or ""), re.IGNORECASE)
     ):
         return "AI photos show an XL dress shirt: XL dress shirts won't fit (owner 11-18)"
+    if _FLANNEL_NAMED_SHIRT.search(summary) and not re.search(
+        r"\b(?:sweater|cardigan|jacket|overshirt|shacket|vest|pullover|hoodie|suit|polo)|\bzip",
+        f"{listing.get('title') or ''} {summary}", re.IGNORECASE,
+    ):
+        return "AI photos show a flannel shirt: flannels are off, any brand (owner 12-08)"
     if (
         not _shirt_house(brand_key, listing.get("title"))
         and (
