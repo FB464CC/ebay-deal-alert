@@ -10280,7 +10280,11 @@ def append_alert_log(
         # this new tail, never truncate or rewrite the existing history.
         target_log_path = Path(log_path) if log_path is not None else ALERTS_LOG_PATH
         with target_log_path.open("a", encoding="utf-8", newline="") as log_file:
-            log_file.write(json.dumps(record, separators=(",", ":")) + "\n")
+            line = json.dumps(record, separators=(",", ":"))
+            for secret in (NTFY_TOPIC, TELEGRAM_BOT_TOKEN):  # error text carries full URLs; this log is public
+                if secret:
+                    line = line.replace(secret, "***")
+            log_file.write(line + "\n")
     except OSError as exc:
         # Don't let a disk error here abort the whole run() batch - logging
         # is best-effort for callers that don't check the return value.

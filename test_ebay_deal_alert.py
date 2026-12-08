@@ -14114,6 +14114,15 @@ class AlertLogPriceSemantics(unittest.TestCase):
         finally:
             m.ALERTS_LOG_PATH = orig
 
+    def test_failed_delivery_never_logs_the_ntfy_topic_or_bot_token(self):
+        # requests puts the full URL in its error text, and this log is public.
+        result = {"listing": {"itemId": "v1|1|0", "title": "x", "price": {"value": 1.0}},
+                  "verdict": "DELIVERY_FAILED",
+                  "reason": "failed: https://ntfy.sh/fake-topic-1 /botfake:token-2/sendMessage"}
+        with mock.patch.object(m, "NTFY_TOPIC", "fake-topic-1"),                 mock.patch.object(m, "TELEGRAM_BOT_TOKEN", "fake:token-2"):
+            record = self._write_and_read(result)
+        self.assertEqual(record["reason"], "failed: https://ntfy.sh/*** /bot***/sendMessage")
+
     def test_pass_record_price_is_none_item_price_is_raw(self):
         # Early hard-fail PASS: no landed cost computed. `price` must be
         # None (not silently the raw item price), and the raw item price
