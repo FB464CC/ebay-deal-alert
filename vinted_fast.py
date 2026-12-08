@@ -3443,6 +3443,8 @@ class VintedFastLane:
         self._retries = Counter()
         self._first_seen = {}
         self._first_feed = {}
+        self._read_turn = Counter()  # text feed id -> reads this run
+        self._fresh_reads = True
         self._row_price = {}  # raw id -> lowest price a feed row showed this run
         self._alert_watch = {}
         self._last_feedback_poll = None
@@ -5175,7 +5177,12 @@ class VintedFastLane:
             "page": 1,
         }
         if search.get("max_price") is not None:
-            params["price_to"] = search["max_price"]
+            turn = self._read_turn[search.get("id")]
+            self._read_turn[search.get("id")] += 1
+            # TEMPORARY 12-08 test: same cap / +cents / +dollars, read in turn.
+            arm = ("same", "cents", "dollars")[turn % 3] if self._fresh_reads else "same"
+            step = turn // 3 % 25 + 1
+            params["price_to"] = search["max_price"] + {"same": 0, "cents": step / 100, "dollars": step}[arm]
             params["currency"] = "USD"
         self._reserve_request()
         self.stats["requests"] += 1
@@ -5211,6 +5218,17 @@ class VintedFastLane:
         if not isinstance(items, list):
             logger.warning("vinted-fast response missing items for %s", search.get("id"))
             return status, None
+        if search.get("max_price") is not None:
+            stamp = (body.get("pagination") or {}).get("time")
+            headers = getattr(response, "headers", None) or {}
+            logger.info(
+                "vinted-fast read: %s | %s %s | behind %s | top %s | rows %s | %s",
+                search.get("query"), arm, params["price_to"],
+                round(time.time() - stamp, 1) if isinstance(stamp, (int, float)) else "?",
+                max((int(i["id"]) for i in items if isinstance(i, dict) and str(i.get("id")).isdigit()), default=0),
+                len(items),
+                {k: str(headers.get(k))[:40] for k in ("age", "cf-cache-status", "x-cache", "cache-control") if headers.get(k)},
+            )
         for item in items:
             # Titles often omit the brand ("Cashmere sweater"); the seller-picked
             # brand rides in item_box.first_line (audit 11-03: 3 of 24 rows).
@@ -6025,6 +6043,8 @@ class VintedFastLane:
                         # The text API took the 1:1 rate for weeks without a 429.
                         self.schedule, self._fallback_schedule = self._fallback_schedule, None
                         logger.warning("vinted-fast text feed 429; back to the 1:1 schedule this run")
+                    if kind == "text":
+                        self._fresh_reads = False  # Vinted pushed back: plain searches for the rest of the run
                     totals["backoffs"] += 1
                     self._backoff(deadline)
                     self._summary()
