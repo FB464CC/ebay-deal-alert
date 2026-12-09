@@ -4811,3 +4811,20 @@ def test_price_table_veto_runs_before_any_photo_ai_or_seller_request(tmp_path):
     photo.assert_not_called()
     seller.assert_not_called()
     assert finish.call_args[0][-1] == "price table: no"
+
+
+def test_flat_price_closet_of_zero_review_seller_is_scam_risk():
+    def box(item_id, alt, price="$65.14"):
+        return (f'<img src="x.jpeg" alt="{alt}, brand: X, condition: Very good, '
+                f'{price}, $69.10 includes Vinted fee" class="c" '
+                f'data-testid="product-item-id-{item_id}--image--img"/>')
+    coats = ("Brunello Cucinelli Shearling", "Rick Owens", "Kiko Kostadinov", "ERD", "Nemeth")
+    page = '{\\"feedback_count\\":0}' + "".join(box(i, c) for i, c in enumerate(coats))
+    with mock.patch.object(fast.requests, "get", return_value=mock.Mock(status_code=200, text=page)):
+        stats = _REAL_SELLER_STATS(123)
+    assert stats["closet_prices"] == ["65.14"] * 5
+    assert fast._flat_price_closet_note(stats).startswith("SCAM RISK: 0-review seller, all 5")
+    # Reviewed sellers, small closets and mixed prices stay quiet.
+    assert fast._flat_price_closet_note(dict(stats, feedback_count=4)) is None
+    assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 3)) is None
+    assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 4 + ["20.00"])) is None

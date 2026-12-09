@@ -1566,7 +1566,27 @@ def fetch_vinted_seller_stats(user_id):
         stats["closet_new"] = {
             item_id for _t, rest, item_id in rows if re.search(r"condition: new", rest, re.I)
         }
+        stats["closet_prices"] = [
+            m.group(1) for _t, rest, _i in rows for m in [re.search(r"\$(\d[\d,]*\.\d{2})", rest)] if m
+        ]
     return stats
+
+
+# Owner 12-09: bellabell28633 listed Brunello, Rick Owens, Kiko, ERD and Nemeth
+# coats, XS to XL, every one at exactly $65.14, 0 reviews. A real closet is
+# never priced flat. Loud note only (0-review alone never blocks).
+VINTED_FLAT_CLOSET_MIN = 4
+
+
+def _flat_price_closet_note(stats):
+    """Warning when a 0-review seller's whole closet carries one identical price."""
+    prices = stats.get("closet_prices") or []
+    if stats.get("feedback_count") != 0 or len(prices) < VINTED_FLAT_CLOSET_MIN or len(set(prices)) != 1:
+        return None
+    return (
+        f"SCAM RISK: 0-review seller, all {len(prices)} closet items priced "
+        f"${prices[0]} (12-09 flat-price fake-coat pattern); may never ship"
+    )
 
 
 def _perfume_shop_reason(stats, item_id):
@@ -5899,7 +5919,7 @@ class VintedFastLane:
                 )
                 result["vinted_seller_note"] = _stale_new_seller_note(
                     stats, getattr(self, "_listed_age_m", {}).get(item_id)
-                ) or result["vinted_seller_note"]
+                ) or _flat_price_closet_note(stats) or result["vinted_seller_note"]
             seller_reason = _seller_trust_reason(
                 stats, strict=category in VINTED_STRICT_SELLER_CATEGORIES
             )
