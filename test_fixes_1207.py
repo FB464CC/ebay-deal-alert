@@ -183,7 +183,7 @@ def test_hickey_cloth_label_is_not_another_maker(tmp_path):
 def test_run_blocked_from_the_start_tells_the_owner(tmp_path):
     lane = _lane(tmp_path, searches=[])
     lane.statuses.update({"403": 26})
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         lane._health_ping()
     assert "403" in ntfy.call_args.args[1]
 
@@ -218,7 +218,7 @@ def test_brand_search_notices_when_vinted_ignores_the_filter(tmp_path):
     assert status == 200 and len(items) == 3 and lane._fresh_reads
     lane.session.get.return_value = _page("Shein", "Zara", "Kiton")
     assert lane._brand_catalog_request(feed) == (200, None) and not lane._fresh_reads
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         lane._health_ping()
     assert "slower one" in ntfy.call_args.args[1]
 

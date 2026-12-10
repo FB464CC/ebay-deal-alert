@@ -26,6 +26,7 @@ def _lane(tmp_path):
         run_seconds=1,
     )
     lane._ntfy = mock.Mock()
+    lane._note = mock.Mock()
     return lane
 
 
@@ -76,8 +77,8 @@ def test_startup_swaps_missing_model_and_notifies_once(tmp_path):
     assert get.call_args.kwargs["timeout"] == 10
     assert fast._live_models("strong")[0] == strong_chain[1]
     assert fast._live_models("photo")[0] == fast._model_chain("photo")[0]
-    lane._ntfy.assert_called_once()
-    args = lane._ntfy.call_args.args
+    lane._note.assert_called_once()
+    args = lane._note.call_args.args
     assert args[2] == 4 and args[3] == "warning"
     assert f"OpenRouter retired {strong_chain[0]}; strong now uses {strong_chain[1]}. Update config." in args[1]
 
@@ -129,14 +130,14 @@ def test_runtime_404_switches_and_retries_once_without_ntfy_repeat(tmp_path):
     assert reserve.call_count == 2  # one reservation per actual request
     # the dead call's reservation is released (settled to 0)
     assert settle.call_args_list[0].args == (engine.AI_PAID_VISION_RESERVATION_USD, 0.0)
-    lane._ntfy.assert_called_once()
+    lane._note.assert_called_once()
     # next call goes straight to the live model; no second ntfy
     with mock.patch.object(engine, "_reserve_paid_ai_spend", return_value=True), \
             mock.patch.object(engine, "_settle_paid_ai_spend"), \
             mock.patch.object(fast.requests, "post", return_value=_ok()) as post:
         lane._openrouter_strong_look("p", [(b"j", "image/jpeg")], None)
     assert post.call_args.kwargs["json"]["model"] == chain[1]
-    lane._ntfy.assert_called_once()
+    lane._note.assert_called_once()
 
 
 def test_runtime_400_invalid_model_retires_but_other_400_does_not(tmp_path):
@@ -163,14 +164,14 @@ def test_expiring_wording_and_notify_persists_across_runs(tmp_path):
     listed = [m for m in _all_listed() if m != head]
     with mock.patch.object(fast.requests, "get", return_value=_models_response(*listed, expiring={head: soon})):
         lane._heal_models()
-    msg = lane._ntfy.call_args.args[1]
+    msg = lane._note.call_args.args[1]
     assert f"{head} expires {soon}; photo switched to " in msg and "retired" not in msg
     # a fresh lane (next run) reading the same state file stays quiet
     fast._DEAD_MODELS.clear()
     lane2 = _lane(tmp_path)
     with mock.patch.object(fast.requests, "get", return_value=_models_response(*listed)):
         lane2._heal_models()
-    lane2._ntfy.assert_not_called()
+    lane2._note.assert_not_called()
 
 
 def test_no_endpoints_support_404_never_retires(tmp_path):

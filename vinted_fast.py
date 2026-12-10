@@ -3734,7 +3734,7 @@ class VintedFastLane:
                     _save_state(self.state_path, durable)
                     if isinstance(getattr(self, "_state", None), dict):
                         self._state["model_notified"] = seen
-            self._ntfy("Vinted bot: model retired", message, 4, "warning")
+            self._note("Vinted bot: model retired", message, 4, "warning")
         except Exception as exc:  # a push failure must never break a look
             logger.warning("vinted-fast model-heal ntfy failed: %s", exc)
 
@@ -4682,6 +4682,12 @@ class VintedFastLane:
         except Exception as exc:  # counting must never cost an alert
             logger.warning("vinted-fast alert count failed: %s", exc)
 
+    def _note(self, title, body, *_args, **_kwargs):
+        """Owner 12-09: status notices (daily count, blind run, model swap) go
+        to the Actions log for a Claude check-in, never to the phone."""
+        logger.warning("%s: %s", title, body)
+        print(f"::warning title={title}::" + str(body).replace("\n", " "))
+
     def _maybe_heartbeat(self, state, now=None):
         """Owner 11-29: one quiet notice a day after 9 PM ET, so silence means
         no steals rather than a dead bot."""
@@ -4707,7 +4713,7 @@ class VintedFastLane:
                 f"Last at {counts.get('last')} ET" if total
                 else "No alerts today. Bot is running."
             ) + f"\nFull alerts {full} · offer alerts {offer} · FAST pings {fast}"
-            self._ntfy(f"Steals: {total} alerts today", body, "3", "calendar",
+            self._note(f"Steals: {total} alerts today", body, "3", "calendar",
                        silent_mirror=True)
         except Exception as exc:
             logger.warning("vinted-fast heartbeat failed: %s", exc)
@@ -4824,7 +4830,7 @@ class VintedFastLane:
         if ai_unavailable >= 3:
             problems.append(f"{ai_unavailable} items had no AI check available")
         if problems:
-            self._ntfy("Vinted bot ran blind", "Last run: " + "; ".join(problems), "4", "warning")
+            self._note("Vinted bot ran blind", "Last run: " + "; ".join(problems), "4", "warning")
 
     def _while_peeking(self, fn, *args, **kwargs):
         """Run a slow AI call while the brand feed keeps being polled.

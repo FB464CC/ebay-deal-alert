@@ -75,7 +75,7 @@ def test_heartbeat_once_after_9pm_with_counts(tmp_path):
     lane._count_alert("message", now=_at(16))
     lane._count_alert("instant", now=_at(18, 7))
     lane._count_alert("gift", now=_at(19))  # not a steal push
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         lane._maybe_heartbeat(state, now=_at(20, 59))
         ntfy.assert_not_called()
         lane._maybe_heartbeat(state, now=_at(21, 0))
@@ -89,7 +89,7 @@ def test_heartbeat_once_after_9pm_with_counts(tmp_path):
     assert ntfy.call_args.kwargs["silent_mirror"] is True
     # A restart (fresh lane, state from disk) does not resend.
     again = _lane(tmp_path)
-    with mock.patch.object(again, "_ntfy") as ntfy:
+    with mock.patch.object(again, "_note") as ntfy:
         again._maybe_heartbeat(fast._load_state(again.state_path), now=_at(22))
     ntfy.assert_not_called()
 
@@ -98,7 +98,7 @@ def test_heartbeat_zero_alerts_and_yesterdays_counts(tmp_path):
     lane = _lane(tmp_path)
     state = lane._state = fast._load_state(lane.state_path)
     lane._count_alert("verified", now=_at(10, day=28))
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         lane._maybe_heartbeat(state, now=_at(21, 15))
     title, body = ntfy.call_args.args[:2]
     assert title == "Steals: 0 alerts today"
@@ -107,5 +107,5 @@ def test_heartbeat_zero_alerts_and_yesterdays_counts(tmp_path):
 
 def test_heartbeat_failure_never_raises(tmp_path):
     lane = _lane(tmp_path)
-    with mock.patch.object(lane, "_ntfy", side_effect=RuntimeError("boom")):
+    with mock.patch.object(lane, "_note", side_effect=RuntimeError("boom")):
         lane._maybe_heartbeat({}, now=_at(21))

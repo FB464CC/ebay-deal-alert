@@ -8150,7 +8150,7 @@ class PaidAiSpendLedger(unittest.TestCase):
             notifier = mock.Mock(return_value=True)
             with mock.patch.object(m, "AI_SPEND_DB_PATH", str(spend_path)), \
                  mock.patch.object(m, "DB_PATH", str(seen_path)), \
-                 mock.patch.object(m, "notify_bot_down", notifier):
+                 mock.patch.object(m, "_send_ntfy_notice", notifier):
                 first_sent = m._notify_paid_ai_budget_exhausted_once(snapshot)
                 with closing(sqlite3.connect(seen_path)) as ledger:
                     ledger.execute("DROP TRIGGER reject_budget_notification_claim")
@@ -13763,7 +13763,7 @@ class RunIntegration(unittest.TestCase):
         m.run()
 
         self.assertEqual(len(self.alerts), 1)
-        digest.assert_called_once_with()
+        digest.assert_not_called()  # owner 12-09: golf digest push retired
         delivered = next(
             row for row in self._alert_log_records()
             if row["item_id"] == item["itemId"]
@@ -15039,18 +15039,18 @@ class AdapterFailureCanaryIntegration(unittest.TestCase):
 
         _REAL_PREFETCH_MARKETPLACES(now, conn)
         _REAL_PREFETCH_MARKETPLACES(now + timedelta(hours=2), conn)
-        self.assertEqual(sender.call_count, 1)
-        self.bot_down.assert_not_called()
-        message, title = sender.call_args.args
+        # Owner 12-09: the canary is log-only now (notify_bot_down), no push.
+        sender.assert_not_called()
+        self.assertEqual(self.bot_down.call_count, 1)
+        message, title = self.bot_down.call_args.args
         self.assertEqual(title, "Source failing: shopgoodwill")
         self.assertIn("23/23 searches raised TypeError", message)
         self.assertIn("cannot unpack non-iterable bool object", message)
-        self.assertEqual(sender.call_args.kwargs["priority"], 3)
 
         _REAL_PREFETCH_MARKETPLACES(
             now + timedelta(hours=3, minutes=1), conn
         )
-        self.assertEqual(sender.call_count, 2)
+        self.assertEqual(self.bot_down.call_count, 2)
 
     def test_one_transient_timeout_does_not_fire(self):
         sender = mock.Mock(return_value=True)
@@ -15082,6 +15082,7 @@ class AdapterFailureCanaryIntegration(unittest.TestCase):
         sender = mock.Mock(side_effect=RuntimeError("canary sender bug"))
         self.searches = self.searches[:3]
         self._patch_dispatch(mock.Mock(return_value=True), sender)
+        self.bot_down.side_effect = RuntimeError("canary sender bug")
         conn = m.init_db()
         self.addCleanup(conn.close)
 
@@ -15091,7 +15092,7 @@ class AdapterFailureCanaryIntegration(unittest.TestCase):
             )
 
         self.assertEqual(result, {})
-        self.assertEqual(sender.call_count, 1)
+        self.assertEqual(self.bot_down.call_count, 1)
         self.assertTrue(
             any("Adapter-failure canary failed internally" in line for line in captured.output)
         )

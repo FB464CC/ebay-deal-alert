@@ -147,11 +147,11 @@ def test_dry_run_sends_nothing(tmp_path, capsys):
     assert "Reply in Claude" in capsys.readouterr().out
 
 
-def test_real_run_sends_and_writes(tmp_path):
+def test_real_run_writes_without_pushing(tmp_path):
     rpt = tmp_path / "r.md"
     art = tmp_path / "a.jsonl"
     with mock.patch.object(sa, "send") as send:
         sa.main(["--log", str(write(tmp_path)), "--report", str(rpt), "--artifact-log", str(art)])
-    send.assert_called_once()
+    send.assert_not_called()  # owner 12-09: no weekly push
     assert "AI-only alerts" in rpt.read_text(encoding="utf-8")
     assert len(art.read_text().splitlines()) == 10  # 30-day window keeps the 9-day-old row; feedback dropped

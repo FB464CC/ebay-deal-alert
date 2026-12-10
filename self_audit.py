@@ -229,7 +229,8 @@ def main(argv=None):
         return 0
     with open(a.report, "w", encoding="utf-8") as fh:
         fh.write(report_md(rep))
-    send("Vinted weekly audit", body)
+    # Owner 12-09: no push; read it at a Claude check-in from the
+    # decision-log artifact with --dry-run.
     # public Actions log: counts only
     print(f"audit ok: {rep['decisions']} decisions, {rep['alerts']} alerts, {len(rep['ai_only'])} ai-only")
     return 0

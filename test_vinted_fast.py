@@ -4246,7 +4246,7 @@ def test_gamecock_title_is_not_rejected_for_a_generic_collegiate_photo_summary(t
 def test_owner_is_told_when_a_run_was_blind(tmp_path):
     # Audit 11-16: a run of 401s/empty pages or dead AI keys ended green and silent.
     lane = _lane(tmp_path)
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         lane.statuses.update({"200": 900, "429": 10, "ERROR": 3})
         lane._health_ping()
         ntfy.assert_not_called()
@@ -4269,7 +4269,7 @@ def test_blind_run_ping_counts_the_whole_run_not_the_last_minute(tmp_path):
         log_path=tmp_path / "log.jsonl", main_seen_db_path=tmp_path / "missing.db",
         clock=lambda: next(clock), sleeper=lambda _s: None,
     )
-    with mock.patch.object(lane, "_ntfy") as ntfy:
+    with mock.patch.object(lane, "_note") as ntfy:
         for _minute in range(3):
             lane.statuses.update({"401": 60, "200": 2})
             lane.stats["ai_unavailable"] += 1

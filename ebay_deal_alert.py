@@ -8860,7 +8860,11 @@ def _send_ntfy_notice(message, title, priority=3, tags=None):
 
 
 def notify_bot_down(message, title="[ALERT-BOT DOWN]"):
-    return _send_ntfy_notice(message, title, priority=3)
+    # Owner 12-09: health pings are noise; they go to the Actions log
+    # (annotation) and get read at a Claude check-in instead of pushed.
+    logger.error("%s %s", title, message)
+    print(f"::warning title={title}::{message}")
+    return True
 
 
 def _release_paid_ai_budget_notification_claim(paths, event_key):
@@ -8930,7 +8934,7 @@ def _notify_paid_ai_budget_exhausted_once(snapshot):
         "can fall to zero. This is a system-wide monthly outage, not an ordinary "
         "per-run round-robin miss."
     )
-    if notify_bot_down(message, title="[AI BUDGET EXHAUSTED]"):
+    if _send_ntfy_notice(message, "[AI BUDGET EXHAUSTED]", priority=3):
         return True
 
     # A failed ntfy request is not a delivered warning. Release the claim so a
@@ -11872,12 +11876,7 @@ def _maybe_send_adapter_failure_canary(platform, signals, now):
             "adapter_failure_canary_notified": notified
         }):
             return True
-        _send_ntfy_notice(
-            message,
-            f"Source failing: {platform}",
-            priority=3,
-            tags=["warning"],
-        )
+        notify_bot_down(message, f"Source failing: {platform}")
         return True
     except Exception:
         logger.exception(
@@ -15621,7 +15620,6 @@ def run():
     # Catch the final candidate's append (including delivery failures and
     # successful alerts) before this run exits.
     prune_alert_log_if_oversized()
-    maybe_send_daily_golf_digest()
     logger.info("Finished eBay deal alert run")
     _finish_run()
     if delivery_failures:

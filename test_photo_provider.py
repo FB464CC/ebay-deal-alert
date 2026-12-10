@@ -395,15 +395,15 @@ class PaidAiBudgetExhaustionNotification(unittest.TestCase):
         }
 
     def test_notifies_once_across_both_persistent_ledgers(self):
-        with mock.patch.object(m, "notify_bot_down", return_value=True) as notify:
+        with mock.patch.object(m, "_send_ntfy_notice", return_value=True) as notify:
             self.assertTrue(m._notify_paid_ai_budget_exhausted_once(self._snapshot()))
             self.assertFalse(m._notify_paid_ai_budget_exhausted_once(self._snapshot()))
         notify.assert_called_once()
-        self.assertEqual(notify.call_args.kwargs["title"], "[AI BUDGET EXHAUSTED]")
+        self.assertEqual(notify.call_args.args[1], "[AI BUDGET EXHAUSTED]")
         self.assertIn("system-wide monthly outage", notify.call_args.args[0])
 
     def test_failed_delivery_releases_claim_for_next_run(self):
-        with mock.patch.object(m, "notify_bot_down", side_effect=[False, True]) as notify:
+        with mock.patch.object(m, "_send_ntfy_notice", side_effect=[False, True]) as notify:
             self.assertFalse(m._notify_paid_ai_budget_exhausted_once(self._snapshot()))
             self.assertTrue(m._notify_paid_ai_budget_exhausted_once(self._snapshot()))
         self.assertEqual(notify.call_count, 2)
