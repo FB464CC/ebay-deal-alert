@@ -5334,7 +5334,15 @@
     {"query": "barbour", "max_price": 90},
     {"query": "hermes tie", "max_price": 40},
     {"query": "alden", "max_price": 200},
-    {"query": "allen edmonds", "max_price": 120}
+    {"query": "allen edmonds", "max_price": 120},
+    {"query": "briefcase", "max_price": null},
+    {"query": "overcoat", "max_price": null}
+  ],
+  "VINTED_LANE_SEARCHES": [
+    {"id": "vinted-overcoat", "lane": "overcoat", "query": "overcoat -women -womens -womans -ladies -girls -kids -boys -boy -damen -donna -female -her -woman -junior -youth -toddler", "size": null, "enabled": true, "profile": "fast", "platforms": ["vinted"], "ebay": false, "category": "outerwear"},
+    {"id": "vinted-topcoat", "lane": "overcoat", "query": "topcoat -women -womens -womans -ladies -girls -kids -boys -boy -damen -donna -female -her -woman -junior -youth -toddler", "size": null, "enabled": true, "profile": "fast", "platforms": ["vinted"], "ebay": false, "category": "outerwear"},
+    {"id": "vinted-briefcase", "lane": "bag", "query": "briefcase -women -womens -womans -ladies -girls -kids -boys -boy -damen -donna -female -her -woman -junior -youth -toddler", "size": null, "enabled": true, "profile": "fast", "platforms": ["vinted"], "ebay": false, "category": "leather-goods", "allow_off_category": true},
+    {"id": "vinted-messenger-bag", "lane": "bag", "query": "messenger bag -women -womens -womans -ladies -girls -kids -boys -boy -damen -donna -female -her -woman -junior -youth -toddler", "size": null, "enabled": true, "profile": "fast", "platforms": ["vinted"], "ebay": false, "category": "leather-goods", "allow_off_category": true}
   ],
   "VINTED_FAST_MAX_AI_CALLS_PER_RUN": 200,
   "VINTED_EXPECTED_PAID_FRACTION": 1.0,

@@ -10194,6 +10194,9 @@ def append_alert_log(
         "vinted_strong_crown",
         "vinted_conservative_resale_value",
         "vinted_conservative_discount_pct",
+        # 12-15 coat/bag lanes: the silent Good band the weekly self-audit lists.
+        "lane_good_band",
+        "lane_row_value",
         "jev_would_skip",
         "golf_cleared_all_gates",
         "golf_strong_checked",

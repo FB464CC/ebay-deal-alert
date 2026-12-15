@@ -54,6 +54,11 @@ VINTED_BRAND_FEED_TAGS = frozenset({
 VINTED_SHELF_FEED = engine._CONFIG.get("VINTED_SHELF_FEED")
 VINTED_ROW_PRICES_MAX = 40000
 VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
+# Owner 12-15: overcoat/topcoat and leather work-bag lanes. Fast-lane only, so
+# they live outside SAVED_SEARCHES (the main engine never polls Vinted while
+# this lane runs). No max_price: the per-brand table row decides by % off.
+VINTED_LANE_SEARCHES = [dict(s) for s in engine._CONFIG.get("VINTED_LANE_SEARCHES", [])]
+_LANE_BY_SEARCH_ID = {s["id"]: s["lane"] for s in VINTED_LANE_SEARCHES}
 # Polls of the brand feed per text-feed poll. Keep 1: the www.vinted.com
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
 # answered 429 every ~45 s and the 60 s backoffs blinded the lane half the time.
@@ -1924,11 +1929,13 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         brand for brand in VINTED_MIN_RESALE_BY_BRAND
         if brand not in {"default", "loro piana", "zegna"}
     ]
-    if not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_FABRIC.search(
+    lp_cloth_coat = (category == "outerwear" and bool(_LANE_COAT_WORD.search(title))
+                     and _lane_brand(title) == "loro piana cloth")
+    if not lp_cloth_coat and not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_FABRIC.search(
         f"{title} {listing.get('description') or ''}"
     ):
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
-    if not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_CLOTH_TITLE.search(title):
+    if not lp_cloth_coat and not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_CLOTH_TITLE.search(title):
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if _VINTED_POLO.search(title) and _VINTED_XL.search(sized):
         return "XL polo (owner wears M/L polos)"
@@ -1937,9 +1944,9 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         if hickey:
             return hickey
     lone = [m.group(0) for m in _VINTED_LONE_TAILORING.finditer(title)]
-    if _VINTED_SUIT.search(title):
+    if _VINTED_SUIT.search(title) or _LANE_COAT_WORD.search(title):
         # 11-12: "double breasted suit" is a suit; the photo check still
-        # wants the pants in frame.
+        # wants the pants in frame. 12-15: a double-breasted overcoat is a coat.
         lone = [w for w in lone if not re.search(r"breasted", w, re.IGNORECASE)]
     if lone and not (_VINTED_SUIT.search(title) and _VINTED_AI_FULL_SUIT.search(title)):
         return "lone blazer/sport coat/suit piece, full suits only"
@@ -1968,14 +1975,18 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     return None
 
 
-def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None):
+def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, coat_lane=False):
     """Shape rules re-checked against what the photos actually show."""
     summary = str(summary or "")
     if category not in VINTED_APPAREL_CATEGORIES:
         return None
-    if _VINTED_AI_LONE_TAILORING.search(summary) and (
-        not _VINTED_AI_FULL_SUIT.search(summary) or _VINTED_AI_NO_PANTS.search(summary)
-    ):
+    # Coordinator 12-15: an overcoat/topcoat title is never a lone blazer.
+    # Off the coat lane, the photos must agree it is a top/overcoat (review 12-15).
+    coat = coat_lane or (_LANE_COAT_WORD.search(str((listing or {}).get("title") or ""))
+                         and _LANE_COAT_WORD.search(summary))
+    if not coat and _VINTED_AI_LONE_TAILORING.search(
+        summary
+    ) and (not _VINTED_AI_FULL_SUIT.search(summary) or _VINTED_AI_NO_PANTS.search(summary)):
         return "AI photos show a lone blazer/sport coat, full suits only"
     # Audit 11-11: a photo summary mentioning the hanger called a polo "beauty".
     # Packaging words only count in titles.
@@ -2563,6 +2574,8 @@ _ROUTE_SYNONYMS = {
 
 def _route_words(title):
     words = set(_words(re.sub(r"1/4", " quarter ", str(title or ""))))
+    # Review 12-15: "top coat"/"over coat" route like the one-word lane queries.
+    words |= {f"{m.lower()}coat" for m in re.findall(r"\b(top|over)[\s-]+coats?\b", str(title or ""), re.I)}
     return words | {canon for canon, alts in _ROUTE_SYNONYMS.items() if words & alts}
 
 
@@ -2802,6 +2815,72 @@ VINTED_PRICE_TABLE = {
     ("canali", "suit"): (140, 1900),
     ("zegna", "suit"): (160, 3000),
     ("brioni", "suit"): (275, 6000),
+    # Owner 12-15 lanes (vinted-overcoat/topcoat, vinted-briefcase/messenger-bag):
+    # values.md 12-15, eBay used sold, Sep-Dec 2026. Sold medians run ~5-10%
+    # high (best offers show list), so n>=15 rows are 85% of the median and
+    # n<15 rows the lower of the median and 70% of p75. On these lanes the row
+    # IS the resale (fixed up and down, like Suffolk); a brand with no row is
+    # skipped before any request. Retail = rough new price.
+    # Coats. Loro Piana: n=238 median $200 is dragged down by other makers'
+    # coats in LP cloth; genuine LP-label coats use $400 (coordinator 12-15).
+    ("loro piana", "overcoat"): (400, 5000),
+    # Coordinator 12-15: most LP coats seen in 30 days were store-brand coats in LP
+    # cloth (Neiman Marcus, Nordstrom, Saks, Trussini, Jacob Siegel): that is the
+    # n=238 median $200 itself, so 85% = 170. No Zegna-cloth data, so no row.
+    ("loro piana cloth", "overcoat"): (170, 1500),
+    # values.md Round 2 (12-15), cloth named mid-title after the store/maker:
+    ("colombo cloth", "overcoat"): (120, 2500),  # n=11 median 120, p75 200
+    ("piacenza cloth", "overcoat"): (180, 3000),  # n=9 median 180, p75 300
+    ("brunello cucinelli", "overcoat"): (752, 5500),  # n=7 median 857, p75 1075
+    ("kiton", "overcoat"): (716, 8000),  # n=7 median 716, p75 1800
+    ("brioni", "overcoat"): (425, 5500),  # n=23 median 500
+    ("zegna", "overcoat"): (201, 3000),  # n=79 median 237 (cashmere n=40 385)
+    ("canali", "overcoat"): (196, 2500),  # n=61 median 230
+    ("purple label", "overcoat"): (459, 3500),  # n=10 median 459, p75 1125
+    ("tom ford", "overcoat"): (645, 5000),  # n=5 median 645, p75 1569
+    ("burberry", "overcoat"): (222, 2500),  # n=168 median 261
+    ("prada", "overcoat"): (205, 3500),  # n=16 median 241
+    ("armani", "overcoat"): (232, 2500),  # n=106 median 273 (all Armani lines)
+    ("hugo boss", "overcoat"): (81, 700),  # n=203 median 95
+    ("samuelsohn", "overcoat"): (118, 2000),  # n=4 median 148, p75 168
+    ("ralph lauren", "overcoat"): (133, 700),  # Polo RL n=158 median 156
+    ("sid mashburn", "overcoat"): (167, 1100),  # n=40 median 197 ("coat" query)
+    ("corneliani", "overcoat"): (160, 2400),  # n=31 median 188
+    ("isaia", "overcoat"): (303, 4000),  # n=6 median 303, p75 475
+    ("boglioli", "overcoat"): (241, 2000),  # n=11 median 311, p75 345
+    ("belvest", "overcoat"): (200, 2400),  # n=6 median 219, p75 286
+    ("pal zileri", "overcoat"): (127, 1600),  # n=10 median 128, p75 182
+    ("luciano barbera", "overcoat"): (137, 3200),  # n=3 median 190, p75 196
+    ("caruso", "overcoat"): (222, 3500),  # Caruso/Cifonelli/Sartorio/Stile Latino n=3 median 250, p75 318
+    ("paul stuart", "overcoat"): (171, 1700),  # n=30 median 201
+    ("aquascutum", "overcoat"): (106, 1100),  # n=92 median 125
+    # Bags (leather only). Goyard has no row: coated canvas and the most faked.
+    ("hermes", "bag"): (691, 8000),  # Depeches/briefcase n=26 median 813 (all n=53 $1500)
+    ("bottega veneta", "bag"): (453, 3500),  # intrecciato n=57 median 533
+    ("louis vuitton", "bag"): (296, 3000),  # Taiga/Epi/leather n=205 median 348
+    ("prada", "bag"): (331, 2100),  # Saffiano n=36 median 389
+    ("gucci", "bag"): (255, 2200),  # leather n=82 median 300
+    ("berluti", "bag"): (1277, 5000),  # n=17 median 1502
+    ("valextra", "bag"): (232, 2200),  # n=4 median 310, p75 332
+    ("montblanc", "bag"): (149, 900),  # leather n=59 median 175
+    ("dunhill", "bag"): (144, 1800),  # n=37 median 169
+    ("mulberry", "bag"): (191, 1300),  # n=5 median 191, p75 321
+    ("ghurka", "bag"): (272, 1000),  # n=65 median 320
+    ("tumi", "bag"): (85, 650),  # leather n=194 median 100 (ballistic n=223 $75)
+    ("filson", "bag"): (183, 550),  # leather n=32 median 215
+    ("saddleback", "bag"): (227, 700),  # n=160 median 267
+    ("smythson", "bag"): (314, 1800),  # n=9 median 321, p75 448
+    ("moore & giles", "bag"): (167, 2500),  # n=6 median 229, p75 238
+    ("fendi", "bag"): (218, 2700),  # n=27 median 257
+    ("ferragamo", "bag"): (300, 2000),  # n=7 median 300, p75 480
+    ("burberry", "bag"): (167, 1500),  # leather n=34 median 196
+    ("ralph lauren", "bag"): (113, 600),  # n=89 median 133
+    ("ettinger", "bag"): (111, 1000),  # Ettinger/Tusting/Il Bussetto/Santoni n=17 median 130
+    # values.md Round 2 (12-15). Agnona (n=3) and Schlesinger ($58) skipped.
+    ("swaine adeney brigg", "bag"): (696, 3500),  # n=10 median 760, p75 995
+    ("coach nyc", "bag"): (127, 450),  # vintage "Made in New York/NYC" n=31 median 149; modern Coach no row
+    ("hartmann belting", "bag"): (85, 800),  # belting leather n=66 median 100
+    ("allen edmonds", "bag"): (139, 400),  # n=11 median 150, p75 199
 }
 _PRICE_TABLE_BRANDS = (
     ("loro piana", r"loro\s*piana"), ("brunello cucinelli", r"cucinelli"),
@@ -2813,6 +2892,36 @@ _PRICE_TABLE_BRANDS = (
     ("allen edmonds", r"allen\s*edmonds?"), ("common projects", r"common\s*projects?"),
     ("hermes", r"herm[eè]s"),
 )
+# Owner 12-15 coat/bag lanes only (review 12-15: on the old list "Loro Piana
+# sweater Burberry style" lost its row). A house first in this list wins.
+_LANE_BRANDS = (
+    ("bottega veneta", r"bottega"), ("louis vuitton", r"vuitton"),
+    ("burberry", r"burberry"), ("gucci", r"\bgucci"), ("prada", r"\bprada"),
+    ("berluti", r"berluti"), ("valextra", r"valextra"), ("montblanc", r"mont\s*blanc"),
+    ("dunhill", r"dunhill"), ("mulberry", r"mulberry"), ("ghurka", r"ghurka"),
+    ("tumi", r"\btumi\b"), ("filson", r"filson"), ("saddleback", r"saddleback"),
+    ("smythson", r"smythson"), ("moore & giles", r"moore\s*(?:&|and)?\s*giles"),
+    ("fendi", r"\bfendi"), ("ferragamo", r"ferragamo"),
+    ("ettinger", r"ettinger|tusting|il\s*bussetto|\bsantoni"),
+    # values.md: the Armani row is every line with "armani", Emporio included; not A|X or Jeans.
+    ("armani", r"armani(?!\W*(?:exchange|jeans))"), ("hugo boss", r"hugo\s*boss"), ("samuelsohn", r"samuelsohn"),
+    ("sid mashburn", r"mashburn"), ("corneliani", r"corneliani"), ("boglioli", r"boglioli"),
+    ("belvest", r"belvest"), ("pal zileri", r"zileri"), ("luciano barbera", r"luciano\s*barbera"),
+    ("caruso", r"\bcaruso|cifonelli|sartorio|stile\s*latino"),
+    ("paul stuart", r"paul\s*stuart"), ("aquascutum", r"aquascutum"),
+    # Review 12-15: the row is Polo/RRL; plain "Ralph Lauren", Lauren and Chaps coats are not.
+    ("ralph lauren", r"polo\s+ralph\s*lauren|\brrl\b"),
+    ("swaine adeney brigg", r"swaine\s*adeney|adeney\s*brigg"),
+    # Modern Coach is branded "Coach New York": the row needs "made in NY" or vintage.
+    ("coach nyc", r"\bcoach\b(?=.*(?:made\s+in\s+(?:new\s*york|nyc)|\bvintage\b))"
+                  r"|(?:made\s+in\s+(?:new\s*york|nyc)|\bvintage\b).*\bcoach\b"),
+    ("hartmann belting", r"hartmann(?=.*\bbelting)|\bbelting\b.*hartmann"),
+)
+# Named cloth on another maker's overcoat (values.md Round 2): used when the
+# title names no house with a lane row.
+# A house with no lane row (Brooks Brothers, Calvin Klein) in LP cloth is an LP-cloth coat.
+_LANE_CLOTH_ROWS = (("loro piana cloth", r"\bloro\s*piana\b"), ("colombo cloth", r"\bcolombo\b"),
+                    ("piacenza cloth", r"\bpiacenza\b"))
 # First match that has a table row wins, so "polo shirt" is a polo and a Loro
 # Piana cashmere quarter-zip falls through to cashmere.
 _PRICE_TABLE_PIECES = (
@@ -2843,12 +2952,147 @@ _SHOE_ROW_SKIP = re.compile(r"\b(?:boots?|belts?|bags?|wallets?|socks?|trees?|la
 _KNIT_POLO = re.compile(r"\b(?:wool|cashmere|silk|knit(?:ted)?|merino|sweater|lana|maglia)\b", re.I)
 
 
-def _price_table_brand(text):
+def _price_table_brand(text, lane=False):
     # Audit 11-17: "Canali Milano Loro Piana Super 100s" is Canali in Loro
     # Piana cloth; a mill name beside another house is the cloth, not the maker.
-    found = [b for b, pattern in _PRICE_TABLE_BRANDS if re.search(pattern, text, re.I)]
+    brands = _PRICE_TABLE_BRANDS + (_LANE_BRANDS if lane else ())
+    found = [b for b, pattern in brands if re.search(pattern, text, re.I)]
     houses = [b for b in found if b not in {"loro piana", "zegna"}]
     return (houses or found or [None])[0]
+
+
+def _lane_kind(search_id):
+    """"overcoat" or "bag" for the owner's 12-15 lanes, else None."""
+    return _LANE_BY_SEARCH_ID.get(search_id)
+
+
+# Review 12-15: "Jos A Bank Loro Piana wool overcoat" is another maker's coat in
+# LP cloth. On the lanes a mill is the maker only when it leads the title (Vinted
+# puts the seller's brand tag first) and no cloth word follows.
+_LANE_MILL_LEAD = re.compile(
+    r"^\W*(?:(?:men[’']?s?|vintage|vtg|rare|nwt|nwot|new|authentic|genuine|beautiful|luxury)\s+)*"
+    r"(?:loro\s*piana|(?:ermenegildo\s+)?zegna)\b",
+    re.IGNORECASE,
+)
+_LANE_CLOTH = re.compile(
+    r"\b(?:fabrics?|cloth|tessuto|textiles?|by\s+(?:loro|zegna|ermenegildo)|storm\s*system"
+    # 12-14 decision log: the stores and makers that sell coats in LP/Zegna cloth.
+    r"|ing\.?\s+loro|lanificio|neiman|nordstrom|saks|trussini|jacob\s+siegel|barneys|bergdorf"
+    r"|nahum|redaelli|made\s+(?:with|for|by))\b",
+    re.IGNORECASE,
+)
+
+
+def _lane_brand(title):
+    title = str(title or "")
+    brand = _price_table_brand(title, lane=True)
+    if brand in {"loro piana", "zegna"} and (not _LANE_MILL_LEAD.search(title) or _LANE_CLOTH.search(title)):
+        brand = "loro piana cloth" if brand == "loro piana" else None
+    if not any((brand, kind) in VINTED_PRICE_TABLE for kind in ("overcoat", "bag")):
+        brand = next((c for c, p in _LANE_CLOTH_ROWS if re.search(p, title, re.IGNORECASE)), brand)
+    return brand
+
+
+def _lane_cloth_coat(result):
+    """Another maker's overcoat in a named cloth (LP, Colombo, Piacenza: own rows)."""
+    title = (result.get("listing") or {}).get("title")
+    return _lane_kind(result.get("search_id")) == "overcoat" and str(_lane_brand(title)).endswith(" cloth")
+
+
+# Review 12-15: US 52 is EU 62, EU 42 is a US 32; big & tall and XXL never fit.
+_LANE_SIZE_BAD = re.compile(
+    r"\b(?:us\s?52|(?:eu|it)\s?(?:42|6\d)|big\s*(?:&|and)?\s*tall|[2-5]xl|xxl)\b", re.IGNORECASE
+)
+
+
+def _lane_size_ok(text):
+    """42/52 (R, L, long) but not "52% wool", US 52 or EU 42/6x."""
+    if _LANE_SIZE_BAD.search(text):
+        return False
+    return any(not re.match(r"\s?%", text[m.end():]) for m in _SUIT_42.finditer(text))
+
+
+# Owner 12-15: wool/cashmere top- and overcoats only. Puffers, parkas, down,
+# quilted, rain shells and nylon trenches keep whatever lane they had, and a
+# blazer or sport coat is never one.
+_LANE_COAT_WORD = re.compile(r"\b(?:over|top)[\s-]?coats?\b", re.IGNORECASE)
+_LANE_COAT_NOT = re.compile(
+    r"\b(?:puffer|parka|(?<!button[\s-])down|quilt\w*|padded|anorak|nylon|cotton|rain\w*|waxed"
+    r"|blazers?|sports?[\s-]?(?:coats?|jackets?)|suits?|vests?|gilets?)\b",
+    re.IGNORECASE,
+)
+_LANE_TRENCH = re.compile(r"\btrench", re.IGNORECASE)
+_LANE_WOOL = re.compile(r"\b(?:wool|cashmere|camel|vicu[nñ]a|alpaca|loden|melton|tweed|lana)\b", re.IGNORECASE)
+# Leather work bags only: no nylon/canvas, backpacks, totes, wallets, dopp kits, luggage.
+_LANE_BAG_NOT = re.compile(
+    r"\b(?:nylon|ballistic|canvas|backpacks?|rucksacks?|totes?|wallets?|card\s?holders?|dopp"
+    r"|toiletr\w*|wash\s?bags?|luggage|roller|rolling|trolley|suitcases?|carry[\s-]?on"
+    r"|monogram|damier|gg\s+supreme|coated|polyester"
+    # Review 12-15: fake or trim-only leather is not a leather bag.
+    r"|faux|vegan|pu|synthetic|bonded|imitation|leatherette|pleather|key\s?(?:chains?|rings?|fobs?)|charms?"
+    r"|leather[\s-]*(?:look|trim\w*|accents?|details?|handles?))\b",
+    re.IGNORECASE,
+)
+_LANE_LEATHER = re.compile(
+    r"\b(?:leather|leder|cuir|pelle|piel|calfskin|calf|full[\s-]grain|taiga|epi|saffiano"
+    r"|intrecciato|nappa|cordovan|bridle)\b",
+    re.IGNORECASE,
+)
+# The houses Vinted fakes most need a proven seller here (the Hermes-tie rule).
+_LANE_FAKED_HOUSES = frozenset({
+    "burberry", "louis vuitton", "gucci", "prada", "hermes", "bottega veneta",
+    "zegna", "canali", "kiton", "brunello cucinelli", "loro piana",
+})
+
+
+def _lane_reason(listing, search):
+    """Title/size gates for the 12-15 lanes, before any Vinted request."""
+    kind = _lane_kind((search or {}).get("id"))
+    if kind is None:
+        return None
+    title = str(listing.get("title") or "")
+    if re.search(r"armani\W*(?:exchange|jeans)|\ba\s?[|/]\s?x\b", title, re.IGNORECASE):
+        return f"{kind} lane: Armani Exchange/Jeans, not the Armani row"
+    if engine.brand_in(title.casefold(), engine.PASS_BRANDS):
+        return f"{kind} lane: brand on pass list"
+    if kind == "overcoat":
+        if _LANE_COAT_NOT.search(title) or (_LANE_TRENCH.search(title) and not _LANE_WOOL.search(title)):
+            return "overcoat lane: not a wool/cashmere top- or overcoat"
+        size = str(listing.get("size") or "")
+        # Owner: 42, 42R/L, EU 52, 52R/L/long. A letter size needs 42/52 in the
+        # title; the size field wins when it names a number (Hickey rule).
+        if _LANE_SIZE_BAD.search(f"{size} {title}") or not _lane_size_ok(size if re.search(r"\d{2}", size) else title):
+            return f"overcoat lane: size {size or '?'} is not 42R/42L/EU 52 (owner 12-15)"
+    brand = _lane_brand(title)
+    if (brand, kind) not in VINTED_PRICE_TABLE:
+        lane = "work-bag" if kind == "bag" else kind
+        return f"{lane} lane: no resale row for {brand or 'this brand'} (luxury houses only)"
+    if kind == "bag" and (_LANE_BAG_NOT.search(title) or not _LANE_LEATHER.search(title)):
+        return "work-bag lane: not a leather briefcase/messenger bag"
+    return None
+
+
+# Owner council 12-15: on the lanes, a top house at <= 70% of its row that misses
+# the Great/Steal bar is not pinged; the log marks it for the weekly self-audit.
+VINTED_LANE_GOOD_BAND_BRANDS = frozenset({"brunello cucinelli", "kiton", "brioni", "berluti", "hermes"})
+VINTED_LANE_GOOD_BAND_SHARE = 0.70
+_PRICE_BAR_REASON = re.compile(r"^price table:|deal_rating|of conservative")
+
+
+def _lane_good_band_row(result):
+    """The row value when this lane listing sits in the silent Good band."""
+    title = (result.get("listing") or {}).get("title")
+    if not _lane_kind(result.get("search_id")) or _lane_brand(title) not in VINTED_LANE_GOOD_BAND_BRANDS:
+        return None
+    row = _price_table_row(result)
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    if row is None or paid is None or paid > row[0] * VINTED_LANE_GOOD_BAND_SHARE:
+        return None
+    return float(row[0])
+
+
+def _lane_strict_seller(search_id, title):
+    return bool(_lane_kind(search_id)) and _price_table_brand(str(title or ""), lane=True) in _LANE_FAKED_HOUSES
 
 
 def _price_table_row(result, summary=""):
@@ -2856,6 +3100,9 @@ def _price_table_row(result, summary=""):
     text = f"{listing.get('title') or ''} {summary or ''} {result.get('visible_brand_evidence') or ''}"
     # The title names the house; the photo summary only when it names none.
     brand = _price_table_brand(str(listing.get("title") or "")) or _price_table_brand(text)
+    kind = _lane_kind(result.get("search_id"))
+    if kind:
+        return VINTED_PRICE_TABLE.get((_lane_brand(listing.get("title")), kind))
     if _VINTED_SUIT.search(str(listing.get("title") or "")) and not re.search(
         # A suit jacket or suit trousers alone is not a suit.
         r"suits?\s+(?:jackets?|coats?|pants?|trousers?|vests?|separates?)", str(listing.get("title")), re.I
@@ -3029,9 +3276,11 @@ def _cap_to_price_table(result, key, summary="", index=0):
     # Owner 12-03 (sweep rec #10): raised only on a readable label and no vest.
     # The first look runs before any label is read, so its raise is provisional;
     # the strong look then raises its own value only on a read label.
+    # Owner 12-15: the coat/bag lane rows are fixed the same way.
     if (
         row is not None and index == 0 and result.get(key) is not None
-        and row == VINTED_PRICE_TABLE[("peter millar", "suffolk")]
+        and (row == VINTED_PRICE_TABLE[("peter millar", "suffolk")]
+             or _lane_kind(result.get("search_id")))
         and (
             result.get("vinted_strong_checked") is not True
             or result.get("vinted_strong_brand_label_visible_and_consistent") is True
@@ -3069,13 +3318,14 @@ def _price_table_ceiling_reason(result, category):
     the row (brand and piece), so these die at the menswear bar whatever the
     photos show; skip the AI call."""
     listing = result.get("listing") or {}
+    lane = _lane_kind(result.get("search_id"))
     if (
-        category not in VINTED_PRICE_TABLE_CATEGORIES
+        (category not in VINTED_PRICE_TABLE_CATEGORIES and not lane)
         or _VINTED_SUIT.search(str(listing.get("title") or ""))  # Golden Fleece shows only in photos
         or result.get("vinted_instant_alerted")  # its SKIP follow-up runs its own AI check
     ):
         return None
-    probe = {"listing": listing, "estimated_resale_value": 1e9}
+    probe = {"listing": listing, "search_id": result.get("search_id"), "estimated_resale_value": 1e9}
     _cap_to_price_table(probe, "estimated_resale_value")
     if not probe.get("vinted_price_table"):
         return None
@@ -3092,8 +3342,9 @@ def _price_table_ceiling_reason(result, category):
     # row turning Brunello on photo evidence still isn't worth an AI call).
     title_probe = {"listing": listing}
     _vinted_brand_and_floor(title_probe)
-    offer_possible = False
-    for house in VINTED_OFFER_BRANDS:
+    # A lane row comes from the title brand alone, so photos can't switch it.
+    offer_possible = bool(lane) and title_probe["vinted_brand_key"] in VINTED_OFFER_BRANDS
+    for house in () if lane else VINTED_OFFER_BRANDS:
         probe = {"listing": listing, "visible_brand_evidence": house}
         _vinted_brand_and_floor(probe)
         offer_possible = offer_possible or (
@@ -3342,7 +3593,7 @@ def _merge_ai_result(result, ai_result, category):
     # 12-01 self-audit: keep the AI's own number so calibration can compare it
     # with the table row (the logged estimate is already capped).
     result["vinted_ai_raw_resale"] = result["estimated_resale_value"]
-    if category in VINTED_PRICE_TABLE_CATEGORIES or category in {"tailoring", "outerwear"}:
+    if category in VINTED_PRICE_TABLE_CATEGORIES or category in {"tailoring", "outerwear", "leather-goods"}:
         _cap_to_price_table(result, "estimated_resale_value", summary)
         _cap_to_price_table(result, "estimated_retail_price", summary, index=1)
     if category == "watches" and result["estimated_resale_value"] is not None:
@@ -3539,7 +3790,9 @@ class VintedFastLane:
         sleeper=time.sleep,
         schedule=None,
     ):
-        self.searches = enabled_vinted_searches(searches)
+        self.searches = enabled_vinted_searches(searches) + (
+            enabled_vinted_searches(VINTED_LANE_SEARCHES) if searches is None else []
+        )
         # Owner 11-20: gift bought, fragrance off. Untagged background feeds are
         # the fragrance gift feeds; set VINTED_GIFTS_PAUSED false to bring both
         # back. Feeds tagged with another category (the 12-02 T3 watch) keep running.
@@ -4159,20 +4412,22 @@ class VintedFastLane:
     def _strong_look_veto_reason(self, result):
         if result.get("vinted_strong_checked") is not True:
             return None
-        if result.get("vinted_strong_label_other_brand") is True:
+        # The store-brand label on an LP-cloth overcoat is expected (its own row).
+        cloth_coat = _lane_cloth_coat(result)
+        if result.get("vinted_strong_label_other_brand") is True and not cloth_coat:
             reason = result.get("vinted_strong_brand_label_reason") or "other maker"
             # 12-08: "Loro Piana ... made exclusively for Hickey Freeman" is the
             # cloth label on the suits the owner approved 12-06.
             if not (_is_wanted_hickey_suit(result) and re.search(r"\bfor hickey", reason, re.IGNORECASE)):
                 return f"garment label names a different brand: {reason}"
-        if _ai_mill_label(result):
+        if _ai_mill_label(result) and not cloth_coat:
             return "another maker using Loro Piana/Zegna fabric: the photos show the mill's cloth label"
         if result.get("vinted_strong_counterfeit_indicators") is not False:
             reason = result.get("vinted_strong_counterfeit_reason") or "assessment missing"
             return f"counterfeit indicators present or unresolved: {reason}"
         listing = result.get("listing") or {}
         label_seen = result.get("vinted_strong_brand_label_visible_and_consistent") is True
-        if result.get("vinted_brand_key") in _VINTED_LABEL_REQUIRED_BRANDS and not label_seen:
+        if result.get("vinted_brand_key") in _VINTED_LABEL_REQUIRED_BRANDS and not label_seen and not cloth_coat:
             # Owner 12-03 (sweep rec #12): a kept $7 Zegna polo died here. A
             # Steal listed at $15 or less alerts with a note instead.
             list_price = engine._sane_ai_price(
@@ -4210,7 +4465,9 @@ class VintedFastLane:
         # checks need "blazer". A listing whose words promise trousers keeps its own
         # rules, since they may be past the fourth photo.
         if not _says_full_suit(listing):
-            if result.get("vinted_strong_lone_tailoring") is True:
+            if result.get("vinted_strong_lone_tailoring") is True and not (
+                _lane_kind(result.get("search_id")) == "overcoat"
+            ):
                 return "photos show a lone blazer/suit jacket, full suits only"
             if tag_size and _TAG_DROP.search(tag_size) and re.search(
                 r"\bjackets?\b", str(listing.get("title") or ""), re.IGNORECASE
@@ -4241,6 +4498,12 @@ class VintedFastLane:
             )
         ):
             return f"tag size {tag_size}: trousers/shorts are off (owner 11-11: doesn't need them)"
+        if (
+            tag_size and re.search(r"\d", tag_size)
+            and _lane_kind(result.get("search_id")) == "overcoat"
+            and not _lane_size_ok(tag_size)
+        ):
+            return f"tag size {tag_size}: overcoat lane wants 42R/42L (EU 52)"
         if tag_size:
             # Audit 11-03: 12 of 30 alerts had no size in the title; the tag
             # photo is the only size evidence (a size-40 Canali got pinged).
@@ -4267,6 +4530,11 @@ class VintedFastLane:
         cheap_resale = engine._sane_ai_price(result.get("estimated_resale_value"))
         if cheap_resale is None:
             return "first-look resale estimate missing"
+        # Review 12-15: a lane's first-look raise to the row is provisional; with
+        # no label read it falls back to the AI's own number.
+        raw = engine._sane_ai_price(result.get("vinted_ai_raw_resale"))
+        if _lane_kind(result.get("search_id")) and not label_seen and raw is not None:
+            cheap_resale = min(cheap_resale, raw)
         # Owner 11-20: mean of the two looks (was min); the 40% fraction stays.
         conservative_resale = (cheap_resale + strong_resale) / 2
         expected_paid = engine._sane_ai_price(
@@ -4435,7 +4703,7 @@ class VintedFastLane:
         """Unverified ping for a luxury piece at a give-away price."""
         if category not in VINTED_APPAREL_CATEGORIES or category in {
             "neckwear", "leather-goods",
-        }:
+        } or _lane_kind(result.get("search_id")):
             return False
         brand, floor = _vinted_brand_and_floor(result)
         price = engine._sane_ai_price(result.get("item_price"))
@@ -4778,7 +5046,7 @@ class VintedFastLane:
                 else _her_gift_search(item)
                 or self._route(item, None if kind == "brands" else search["query"])
             )
-            if target is None:
+            if target is None or _lane_kind(target.get("id")):
                 continue
             category = engine.classify_search_category(target)
             title = str(listing.get("title") or "")
@@ -5082,6 +5350,10 @@ class VintedFastLane:
         if reason:
             result["verdict"] = verdict
             result["reason"] = reason
+        good_band = result.get("verdict") == "REJECTED" and _PRICE_BAR_REASON.search(str(result.get("reason") or "")) and (
+            _lane_good_band_row(result))
+        if good_band:
+            result["lane_good_band"], result["lane_row_value"] = True, good_band
         # Sweep 12-02: a transient failure (AI provider, member page, alert send)
         # leaves the item unseen; a later normal poll of a feed showing it
         # queues it again (run()). NO_AI_BUDGET and caps never set this.
@@ -5270,6 +5542,21 @@ class VintedFastLane:
                     source_words = house
                     break
         title_words = _route_words(listing.get("title"))
+        # Owner 12-15: a top/overcoat or work bag goes to its lane from ANY feed
+        # (the house feeds already read most coat makers), when its brand has a
+        # lane row. One new feed ("briefcase") fits the 12-07 rotation, not four.
+        title = str(listing.get("title") or "")
+        for search in self._routing_order:
+            kind = _lane_kind(search.get("id"))
+            positive, excluded = marketplaces.split_query_exclusions(search.get("query", ""))
+            # Coordinator 12-15: every briefcase/messenger title takes the bag lane, so
+            # an Allen Edmonds bag dies as "no resale row", not as a shoe-size mismatch.
+            if (
+                kind and set(_words(positive)) <= title_words
+                and (kind == "bag" or (_lane_brand(title), kind) in VINTED_PRICE_TABLE)
+                and not marketplaces.title_matches_exclusion(title, excluded)
+            ):
+                return search
         # "Goddess EDP 100ml" tagged brand Burberry is still Burberry Goddess.
         scent_words = title_words | set(
             _words((item.get("item_box") or {}).get("first_line") or "")
@@ -5542,11 +5829,12 @@ class VintedFastLane:
         if marketplaces.title_matches_exclusion(listing.get("title"), excluded):
             return listing, None, "excluded query term in title"
         # The gift-for-her match already checked the brand tag; titles often omit it.
-        if not search.get("her") and not engine.is_relevant_marketplace_listing(
+        # Lane routing already matched the lane words ("top coat" included).
+        if not search.get("her") and not _lane_kind(search.get("id")) and not engine.is_relevant_marketplace_listing(
             listing, search.get("query", "")
         ):
             return listing, None, "marketplace title is not relevant to saved query"
-        size_reason = _off_size_reason(listing, category)
+        size_reason = _off_size_reason(listing, category) or _lane_reason(listing, search)
         if size_reason:
             return listing, None, size_reason
         # Audit 11-03: ~1,000 of ~2,700 item-page requests were for listings
@@ -5808,6 +6096,9 @@ class VintedFastLane:
             return
 
         category = result["category"]
+        # Hermes-tie rule: strict categories, plus the faked houses in the 12-15 lanes.
+        strict = category in VINTED_STRICT_SELLER_CATEGORIES or _lane_strict_seller(
+            search.get("id"), listing.get("title"))
         if category == "gift":
             self._gift_alert(conn, item, listing, result, fingerprint, total_price)
             return
@@ -5838,7 +6129,7 @@ class VintedFastLane:
                     "relist of a listing already judged this run (same seller)",
                 )
                 return
-            if category in VINTED_STRICT_SELLER_CATEGORIES and now - first_seen <= 900:
+            if strict and now - first_seen <= 900:
                 self._finish(
                     conn, result, item_id, fingerprint, total_price,
                     "identical title and price to another listing this run "
@@ -5904,7 +6195,7 @@ class VintedFastLane:
                 self._first_photo_check, listing, category, hard_stop, search.get("query")
             )
         if (
-            category in VINTED_STRICT_SELLER_CATEGORIES
+            strict
             or category in VINTED_APPAREL_CATEGORIES
             or category == "school-gear"
         ):
@@ -5927,11 +6218,11 @@ class VintedFastLane:
                     stats, getattr(self, "_listed_age_m", {}).get(item_id)
                 ) or _flat_price_closet_note(stats) or result["vinted_seller_note"]
             seller_reason = _seller_trust_reason(
-                stats, strict=category in VINTED_STRICT_SELLER_CATEGORIES
+                stats, strict=strict
             )
             if seller_reason and _member_page_down(stats):
                 result["vinted_retry"] = "member page unavailable"
-            if seller_reason and category not in VINTED_STRICT_SELLER_CATEGORIES:
+            if seller_reason and not strict:
                 # Owner 11-20: clothing seller with 3+ reviews under 4.0 stars
                 # is a note in the alert, not a block (watches/fragrance unchanged).
                 result["vinted_seller_note"] = (
@@ -5973,7 +6264,7 @@ class VintedFastLane:
                 return
         _brand, floor = _vinted_brand_and_floor(result)
         if (
-            category in VINTED_STRICT_SELLER_CATEGORIES
+            strict
             and listing.get("seller_feedback_count") == 0
             and not result.get("vinted_new_seller")
         ):
@@ -6068,7 +6359,8 @@ class VintedFastLane:
             if category in VINTED_APPAREL_CATEGORIES or category == "school-gear"
             else None
         ) or _ai_lone_tailoring_reason(
-            ai_result.get("summary"), category, listing, result.get("vinted_brand_key")
+            ai_result.get("summary"), category, listing, result.get("vinted_brand_key"),
+            coat_lane=_lane_kind(result.get("search_id")) == "overcoat",
         )
         if ai_reject:
             self._finish(

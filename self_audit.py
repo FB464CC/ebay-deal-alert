@@ -141,6 +141,9 @@ def analyze(rows):
             if rowv:
                 rep["calibration"].append((key, len(vals), med, rowv, (med / rowv - 1) * 100))
     rep["calibration"].sort(key=lambda c: -abs(c[4]))
+    # Owner council 12-15: lane listings at <= 70% of a top house's row that
+    # missed the Great/Steal bar; logged, never pinged.
+    rep["good_band"] = [r for r in decisions if r.get("lane_good_band") is True]
     return rep
 
 
@@ -169,8 +172,16 @@ def report_md(rep):
          "## Calibration (first-look AI vs table row, n>=3)",
          *(f"- {b} {p}: AI {'over' if d > 0 else 'under'}estimates by {abs(d):.0f}% "
            f"(median {_money(med)} vs row {_money(rowv)}, n={n})"
-           for (b, p), n, med, rowv, d in rep["calibration"])]
+           for (b, p), n, med, rowv, d in rep["calibration"]), "",
+         f"## Coat/bag Good band (not pinged): {len(rep.get('good_band', []))}",
+         *(f"- {good_band_line(r)}" for r in rep.get("good_band", []))]
     return "\n".join(L) + "\n"
+
+
+def good_band_line(r):
+    paid, row = all_in(r), _num(r.get("lane_row_value"))
+    pct = f"{paid / row * 100:.0f}% of row" if paid and row else "?"
+    return f"{str(r.get('title'))[:60]} | all-in {_money(paid)} | row {_money(row)} | {pct} | {r.get('url', '')}"
 
 
 def push_body(rep):
@@ -182,6 +193,9 @@ def push_body(rep):
         out.append("Gaps: " + ", ".join(f"{b} {p} x{n}" for (b, p), n in rep["gaps"][:3]))
     for m, r in rep["near"][:3]:
         out.append(f"Near +{m * 100:.0f}%: {str(r.get('title'))[:30]} {r.get('url', '')}")
+    if rep.get("good_band"):
+        out.append(f"Good band: {len(rep['good_band'])} (coat/bag, not pinged)")
+        out += [f"GB: {good_band_line(r)}" for r in rep["good_band"][:3]]
     out.append("Reply in Claude: good/bad + why")
     text = "\n".join(out)
     while len(text) > PUSH_MAX and len(out) > 2:  # drop the lowest-value middle line
