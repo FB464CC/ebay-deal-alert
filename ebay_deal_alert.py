@@ -8803,6 +8803,7 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
     if url:
         # 12-08: a button first asks "Open this link?"; a plain link doesn't.
         text = f"{text[:3500]}\n{url}"
+    sent = False
     try:
         # Words first: the photo made the buzz wait a median 1.3 s.
         for attempt in range(2):
@@ -8815,6 +8816,7 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
             time.sleep(1)
         resp.raise_for_status()
         logger.info("telegram mirror sent (text): %s", (text.split() or [""])[0][:12])
+        sent = True
         if image_url:
             # Captioned, so two alerts at once can't swap photos.
             requests.post(f"{api}/sendPhoto", timeout=10, data={
@@ -8823,16 +8825,25 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
     except requests.exceptions.RequestException as exc:
         # The token sits in the URL, so log only the exception type.
         logger.warning("telegram mirror failed: %s", type(exc).__name__)
+    return sent
 
 
 def telegram_mirror(title, message, url=None, image_url=None, silent=False):
-    """Best-effort copy of an alert to Telegram on a background thread."""
+    """Best-effort copy of an alert to Telegram on a background thread.
+
+    Returns the (truthy) thread; ``thread.sent`` gets True once the text is
+    delivered, so a caller can join it to learn whether the phone got it.
+    """
     if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID):
         return False
-    threading.Thread(
-        target=_telegram_send, args=(f"{title}\n{message}", url, image_url, silent), daemon=True,
-    ).start()
-    return True
+    sent = []
+    thread = threading.Thread(
+        target=lambda: sent.append(_telegram_send(f"{title}\n{message}", url, image_url, silent)),
+        daemon=True,
+    )
+    thread.sent = sent
+    thread.start()
+    return thread
 
 
 def _send_ntfy_notice(message, title, priority=3, tags=None):
@@ -11042,7 +11053,7 @@ def send_alert(result, *, feedback_item_id=None):
         headers["Actions"] = "; ".join(actions)
     if image_url:
         headers["Attach"] = image_url
-    telegram_mirror(alert_title, message, click_url, image_url)
+    mirrored = telegram_mirror(alert_title, message, click_url, image_url)
     last_exc = None
     for attempt in range(3):
         try:
@@ -11058,6 +11069,14 @@ def send_alert(result, *, feedback_item_id=None):
             last_exc = exc
             if attempt < 2:
                 time.sleep(2 ** attempt)
+    # 12-18: a 12-17 Peter Millar STEAL reached Telegram but was logged
+    # DELIVERY_FAILED on an ntfy 429 (eBay would also resend it next run).
+    # The phone got it, so it counts as sent.
+    if mirrored:
+        mirrored.join(timeout=25)
+        if mirrored.sent == [True]:
+            logger.warning("ntfy failed (%s); alert delivered via Telegram only", last_exc)
+            return
     raise last_exc
 
 

@@ -4827,4 +4827,5 @@ def test_flat_price_closet_of_zero_review_seller_is_scam_risk():
     # Reviewed sellers, small closets and mixed prices stay quiet.
     assert fast._flat_price_closet_note(dict(stats, feedback_count=4)) is None
     assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 3)) is None
-    assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 4 + ["20.00"])) is None
+    # 12-18: two thirds on one price is enough; an even split stays quiet.
+    assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 2 + ["20.00", "30.00"])) is None

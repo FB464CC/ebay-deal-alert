@@ -1577,20 +1577,72 @@ def fetch_vinted_seller_stats(user_id):
     return stats
 
 
+VINTED_WARDROBE_URL = "https://www.vinted.com/api/v2/wardrobe/{}/items"
+
+
+def fetch_vinted_closet(session, user_id):
+    """Closet stats from the wardrobe API, or {} on any failure.
+
+    12-18: the public member page stopped carrying closet items (last
+    closet-based reject 11-19), so every closet check saw an empty closet.
+    Same keys the member-page parse filled.
+    """
+    items = None
+    status = "ERROR"
+    try:
+        resp = session.get(
+            VINTED_WARDROBE_URL.format(int(user_id)),
+            params={"page": 1, "per_page": 48, "order": "newest_first"},
+            headers=marketplaces._vinted_catalog_headers(),
+            timeout=10,
+        )
+        status = resp.status_code
+        if status == 200:
+            items = resp.json().get("items")
+    except (requests.exceptions.RequestException, TypeError, ValueError, AttributeError):
+        pass
+    logger.info(
+        "vinted-fast closet api: status=%s items=%s", status, "-" if items is None else len(items)
+    )
+    if not isinstance(items, list) or not items:
+        return {}
+    rows = [i for i in items if isinstance(i, dict) and i.get("id") is not None]
+    stats = {
+        "closet": [(str(i["id"]), str(i.get("title") or "")) for i in rows],
+        "closet_brands": {str(i["id"]): str(i.get("brand") or i.get("brand_title") or "") for i in rows},
+        "closet_new": {str(i["id"]) for i in rows if str(i.get("status") or "").lower().startswith("new")},
+        "closet_prices": [],
+    }
+    for i in rows:
+        try:
+            stats["closet_prices"].append(f"{float((i.get('price') or {}).get('amount')):.2f}")
+        except (TypeError, ValueError, AttributeError):
+            pass
+    return stats
+
+
 # Owner 12-09: bellabell28633 listed Brunello, Rick Owens, Kiko, ERD and Nemeth
 # coats, XS to XL, every one at exactly $65.14, 0 reviews. A real closet is
 # never priced flat. Loud note only (0-review alone never blocks).
 VINTED_FLAT_CLOSET_MIN = 4
+# Owner 12-18: charlesgarret (0 reviews, banned by Vinted 12-18) had 5 of 7
+# items at $46 beside $39.99 and $45 when the Loro Piana alert went out; an
+# all-identical rule missed it. Two thirds on one price is enough for the note.
+VINTED_FLAT_CLOSET_SHARE = 2 / 3
 
 
 def _flat_price_closet_note(stats):
-    """Warning when a 0-review seller's whole closet carries one identical price."""
+    """Warning when most of a 0-review seller's closet carries one identical price."""
     prices = stats.get("closet_prices") or []
-    if stats.get("feedback_count") != 0 or len(prices) < VINTED_FLAT_CLOSET_MIN or len(set(prices)) != 1:
+    if stats.get("feedback_count") != 0 or len(prices) < VINTED_FLAT_CLOSET_MIN:
         return None
+    price, count = Counter(prices).most_common(1)[0]
+    if count < len(prices) * VINTED_FLAT_CLOSET_SHARE:
+        return None
+    lead = f"all {count}" if count == len(prices) else f"{count} of {len(prices)}"
     return (
-        f"SCAM RISK: 0-review seller, all {len(prices)} closet items priced "
-        f"${prices[0]} (12-09 flat-price fake-coat pattern); may never ship"
+        f"SCAM RISK: 0-review seller, {lead} closet items priced "
+        f"${price} (12-09 flat-price fake-coat pattern); may never ship"
     )
 
 
@@ -4853,7 +4905,7 @@ class VintedFastLane:
         self._peek_brand_feed()
         self._reserve_request()
         self.stats["requests"] += 1
-        stats = fetch_vinted_seller_stats((item.get("user") or {}).get("id"))
+        stats = self._with_closet(fetch_vinted_seller_stats((item.get("user") or {}).get("id")), item)
         status = stats.get("_http_status")
         self.statuses[str(status or "ERROR")] += 1
         if status in {401, 403, 429}:
@@ -5617,6 +5669,14 @@ class VintedFastLane:
         if remaining > 0:
             self.sleeper(remaining)
 
+    def _with_closet(self, stats, item):
+        """12-18: fill the closet from the wardrobe API when the member page had none."""
+        if self.session is not None and "feedback_count" in stats and "closet" not in stats:
+            self._reserve_request()
+            self.stats["requests"] += 1
+            stats.update(fetch_vinted_closet(self.session, (item.get("user") or {}).get("id")))
+        return stats
+
     def _reserve_request(self):
         """Reserve the shared Vinted request floor across poll and item threads."""
         with self._request_lock:
@@ -6202,7 +6262,7 @@ class VintedFastLane:
             self._peek_brand_feed()
             self._reserve_request()
             self.stats["requests"] += 1
-            stats = fetch_vinted_seller_stats((item.get("user") or {}).get("id"))
+            stats = self._with_closet(fetch_vinted_seller_stats((item.get("user") or {}).get("id")), item)
             status = stats.get("_http_status")
             self.statuses[str(status or "ERROR")] += 1
             if status in {401, 403, 429}:
