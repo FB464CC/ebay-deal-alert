@@ -3263,10 +3263,13 @@ def test_instant_alerted_item_that_fails_gets_quiet_skip_followup(tmp_path, monk
         "Zegna Cashmere sweater", 10, "knitwear", "zegna", search_id="s"
     )
     result["vinted_instant_alerted"] = True
-    with mock.patch.object(fast.requests, "post") as post:
+    with mock.patch.object(fast.requests, "post") as post, \
+            mock.patch.object(engine, "telegram_mirror", return_value=False) as mirror:
         lane._finish(conn, result, listing["itemId"], "fp", 10, "AI resale $15 below floor")
     headers = post.call_args.kwargs["headers"]
     assert headers["Title"].startswith("SKIP: ") and headers["Priority"] == "2"
+    # 12-18: the SKIP follows the FAST ping to Telegram, without a sound.
+    assert mirror.call_args.args[0].startswith("SKIP: ") and mirror.call_args.kwargs["silent"] is True
     assert b"AI resale $15 below floor" in post.call_args.kwargs["data"]
     conn.close()
 

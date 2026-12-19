@@ -5429,7 +5429,7 @@ class VintedFastLane:
                         "The AI check was down, so the bot could not verify this one. "
                         "Judge it yourself.\n" + self._followup_numbers(result),
                         "3", "warning", listing.get("itemWebUrl"),
-                        item_id=listing.get("itemId"),
+                        item_id=listing.get("itemId"), silent_mirror=True,
                     )
             elif verdict != "OFFER_ALERTED" and not retry:
                 self._ntfy(
@@ -5437,7 +5437,9 @@ class VintedFastLane:
                     f"Failed the full check: {result.get('reason') or verdict}\n"
                     + self._followup_numbers(result),
                     "2", "x", listing.get("itemWebUrl"),
-                    item_id=listing.get("itemId"),
+                    # 12-18: the FAST ping reaches Telegram, so its SKIP must too
+                    # (a fake "Biani" Brioni shirt left the Telegram ping uncorrected).
+                    item_id=listing.get("itemId"), silent_mirror=True,
                 )
         if retry:
             self._retries[item_id] += 1
