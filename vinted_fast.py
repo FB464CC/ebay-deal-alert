@@ -382,7 +382,8 @@ _VINTED_MILL = r"(?:loro\s+piana|(?:ermenegildo\s+)?zegna|vitale\s+barberis(?:\s
 # so "Tommy Hilfiger Ermenegildo Zegna Button Up" is a Tommy Hilfiger shirt.
 _VINTED_ZEGNA_MAINLINE_TITLE = re.compile(
     # Audit 11-11: "Rare Vtg Ermenegildo Zegna ..." is mainline too.
-    r"^\W*(?:(?:men[’']?s?|vintage|vtg|rare|nwt|nwot|new|authentic)\s+)*(?:ermenegildo\s+)?zegna\b",
+    # Audit 12-21: "Men’s L Ermenegildo Zegna shirt" too; a size is not a maker.
+    r"^\W*(?:(?:men[’']?s?|vintage|vtg|rare|nwt|nwot|new|authentic|size|x?l|m|large|medium)\s+)*(?:ermenegildo\s+)?zegna\b",
     re.IGNORECASE,
 )
 # Audit 11-20: "Ermenegildo Zegna Zegna Sport Shirt ... Pin Point Twisted
@@ -1211,7 +1212,10 @@ _EXPLICIT_DRESS_SHIRT = re.compile(
 )
 _NOT_DRESS_SHIRT = re.compile(
     r"\b(?:polo|tee|t-?shirt|golf\s+shirt|henley|flannel|overshirt|shirt[\s-]?jacket"
-    r"|vest|gilet|short[\s-]?sleeve|long[\s-]?sleeve|sport\s+shirt|camp\s+shirt)\b",
+    r"|vest|gilet|short[\s-]?sleeve|long[\s-]?sleeve|sport\s+shirt|camp\s+shirt"
+    # Audit 12-21: "Men's XL ... 1/4 Zip Pullover Shirt" (wanted in XL) died as a dress shirt.
+    r"|(?:quarter|half|full|1/[24])[\s-]*zip\w*|zip(?:per(?:ed)?|ped)?|pullover|hood(?:ed|ie)"
+    r"|crew\s?neck|sweatshirt|sweater|cardigan)\b",
     re.I,
 )
 _SIZE_XL_UP = re.compile(r"^\s*(?:XL|XXL|2XL|2X|x-?large|extra[\s-]*large)\b", re.I)
@@ -1224,6 +1228,9 @@ def _xl_dress_shirt(size, title):
     if not _DRESS_SHIRT.search(title):
         return False
     if _NOT_DRESS_SHIRT.search(title) and not _EXPLICIT_DRESS_SHIRT.search(title):
+        return False
+    # 12-15: a $7 Zegna "size 42/16.5" filed as XL died here; 16.5 is his collar.
+    if _collar_size({"size": size, "title": title}) == 16.5:
         return False
     return bool(_SIZE_XL_UP.search(size) if size.strip() else _TITLE_XL_UP.search(title))
 
@@ -2070,6 +2077,7 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, c
         _VINTED_AI_WOVEN_SHIRT.search(summary)
         and not _VINTED_POLO.search(summary)
         and _VINTED_XL.search(sized)
+        and _collar_size(listing) != 16.5
         and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
         # Review 12-03: an XL sweater "layered over a button-down" is not a shirt.
         and not re.search(r"\b(?:sweater|cardigan|jacket|overshirt|vest|zip)",
@@ -3740,6 +3748,7 @@ def _light_damage_only(text):
     """True when every flaw the AI named is qualified as light and none is
     real damage; unclear or empty text fails closed (blocks)."""
     text = _ONE_MISSING_BUTTON.sub("blemish", _DAMAGE_NEGATED.sub(" ", str(text or "")))
+    text = _LABEL_CUT.sub("blemish", text)  # 12-21: halves the value instead of blocking
     clauses = [
         c for c in re.split(r"[.;,:]|\b(?:and|but|with|plus)\b", text)
         if _DAMAGE_WORD.search(c) or _DAMAGE_SOFT.search(c) or _DAMAGE_HARD.search(c)
@@ -3925,7 +3934,7 @@ def _merge_ai_result(result, ai_result, category):
         )
     ):
         return f"AI photo check found gender-excluded keyword: {summary}"
-    if engine.PET_PRODUCT_SIGNALS.search(summary.lower()):
+    if engine.is_pet_product(summary.lower(), str(listing.get("title") or "")):
         return f"AI photo check found pet product: {summary}"
     damage_text = str(ai_result.get("damage_desc") or "").strip() or summary
     # Sweep 12-02: the brand's own mark and a Gamecocks logo are wanted, the

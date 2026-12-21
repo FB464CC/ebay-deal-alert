@@ -248,6 +248,26 @@ PET_PRODUCT_SIGNALS = re.compile(
     r"\b(dog|puppy|kitten|pet\s*bed|pet\s*carrier|pet\s*harness|dog\s*leash)\b",
     re.IGNORECASE,
 )
+# Audit 12-21: 0 of 31 Vinted "pet product" rejects in 30 days was a pet product;
+# most were a bare "dog" in the description ("home with a dog"). Outside the
+# title a pet word counts only when it names the product or who it is for.
+_PET_PRODUCT_TEXT = re.compile(
+    r"\b(?:dog|puppy|kitten|pet)[\s-]*(?:beds?|carriers?|harness(?:es)?|leash(?:es)?|collars?|coats?"
+    r"|jackets?|vests?|sweaters?|hoodies?|shirts?|polos?|tees?|clothes|clothing|apparel|outfits?"
+    r"|costumes?|bandanas?|bowls?|toys?)\b"
+    r"|\b(?:for|fits?)\s+(?:(?:a|an|your|my|the|small|medium|large|big|little)\s+)*"
+    r"(?:dogs?|pupp(?:y|ies)|kittens?)\b(?!\s+(?:walk\w*|lovers?|owners?|parks?|moms?|dads?))",
+    re.IGNORECASE,
+)
+
+
+def is_pet_product(text, title=None):
+    """text: the whole listing or an AI summary. No title: any pet word counts."""
+    if title is None:
+        return bool(PET_PRODUCT_SIGNALS.search(text))
+    return bool(PET_PRODUCT_SIGNALS.search(_benign_text(title)) or _PET_PRODUCT_TEXT.search(text))
+
+
 # Real live miss: a listing for JUST the packaging - a "literal box" -
 # alerted as if it were the item itself (an empty watch box / dust bag /
 # authenticity card sold with no actual item). Hard-fails at the same
@@ -4989,7 +5009,17 @@ _STAIN_BOILERPLATE = re.compile(
     r"\b(?:inspected|checked|examined)\s+for\s+(?:[a-z]+(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+))+"
     r"stains?\b(?!\s+(?:on|under|at|near|in)\b)"
     r"|,\s*stains?\s*,?\s*or\s+other\s+issues\b"
-    r"|\bstain\s+placement\b",
+    r"|\bstain\s+placement\b"
+    # Audit 12-21, whole-shop disclaimers: "ask if there are any stains or holes",
+    # "any flaws or stains will be pointed out in the photos", "may have minor
+    # flaws, stains, marks, wear, or other imperfections", "or occasional unnoticed stains".
+    r"|\bif\s+there\s+(?:are|is)\s+any\s+(?:[a-z]+\s*(?:,|\bor\b|\band\b)\s*)*stains?\b(?!\s+(?:on|under|at|near|in)\b)"
+    r"|\bany\s+(?:[a-z]+\s*(?:,|\bor\b|\band\b)\s*)*stains?\s+(?:will|would)\s+be\s+"
+    r"(?:pointed|shown|pictured|noted|disclosed|listed|mentioned|photographed)\b"
+    r"|\b(?:may|might|could)\s+(?:have|show|find|contain)\s+(?:(?!\b(?:on|under|at|near)\b)[^.;!?\n]){0,60}?\bstains?\b"
+    r"(?:(?!\b(?:on|under|at|near)\b)[^.;!?\n]){0,40}?\b(?:etc|other\s+(?:imperfections|flaws|issues|defects))\b"
+    r"|\boccasional\s+unnoticed\s+stains?\b(?!\s+(?:on|under|at|near|in)\b)"
+    r"|\bcan\s+be\s+seam[\s-]*ripped\b",
     re.IGNORECASE,
 )
 
@@ -5054,6 +5084,16 @@ def _strip_light_stains(text):
     )
 
 
+# Owner 12-21: a missing maker's label halves the value (vinted_fast._label_cut),
+# it doesn't block. "Label ripped out" is that, not a torn garment.
+_TORN_LABEL = re.compile(
+    r"\b(?:tag|label)s?\s+(?:(?:is|was|has|have|been|got|partially|partly)\s+){0,3}(?:ripped|torn)\b(?:\s+(?:out|off)\b)?"
+    r"|\b(?:ripped|torn)\s+(?:(?:out|off)\s+(?:the\s+)?(?:\w+\s+)?(?:tag|label)s?"
+    r"|(?:the\s+)?(?:\w+\s+)?(?:tag|label)s?\s+(?:out|off))\b",
+    re.IGNORECASE,
+)
+
+
 def light_stain_note(title, haystack):
     """Vinted: the light-stain clause that hard-fails only without the
     light-damage rule (so the alert can carry it), else None."""
@@ -5069,7 +5109,7 @@ def condition_hard_fail_reason(title, haystack, light_stains_ok=False, category=
     from a real "small stain on front". The prefix stays so counts still group.
     light_stains_ok (Vinted): small disclosed stains don't count."""
     if light_stains_ok:
-        haystack = _strip_light_stains(haystack)
+        haystack = _TORN_LABEL.sub(" ", _strip_light_stains(haystack))
     hit = condition_hard_fail_keyword(title, haystack, category=category)
     if hit is None:
         return None
@@ -5909,7 +5949,7 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
         and not UK_SIZE_CROSSREF_EXCEPTION.search(text)
     ):
         return "women's size cross-reference in title/description"
-    if PET_PRODUCT_SIGNALS.search(text):
+    if is_pet_product(text, title):
         return "pet product, not menswear"
     if EMPTY_PACKAGING_SIGNALS.search(haystack):
         return "packaging/accessory-only listing, not the item"
