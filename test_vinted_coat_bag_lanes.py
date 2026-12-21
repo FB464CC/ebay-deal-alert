@@ -218,7 +218,7 @@ def test_one_new_feed_joins_the_rotation_without_changing_rate_or_hermes_weight(
     feeds = {f["query"]: f for f in fast.VINTED_TEXT_FEEDS}
     assert feeds["briefcase"]["max_price"] is None and not feeds["briefcase"].get("background")
     # Owner 12-21: coats and work bags ahead of Peter Millar, same total turns.
-    assert int(feeds["briefcase"].get("slots", 1)) == 2
+    assert int(feeds["briefcase"].get("slots", 1)) == 3
     assert feeds["topcoat"]["max_price"] is None and "messenger bag" not in feeds
     assert sum(int(f.get("slots", 1)) for f in feeds.values() if not f.get("background")) == 63
     assert int(feeds["hermes tie"].get("slots", 1)) == 1 and feeds["hermes tie"]["max_price"] == 40
@@ -367,7 +367,7 @@ def test_nits_button_down_poly_lining_percent_sizes_and_more_exclusions():
 def test_overcoat_feed_added_owner_12_15():
     feeds = {f["query"]: f for f in fast.VINTED_TEXT_FEEDS}
     assert feeds["overcoat"]["max_price"] is None and int(feeds["overcoat"].get("slots", 1)) == 4
-    assert int(feeds["peter millar"]["slots"]) == 2
+    assert int(feeds["peter millar"]["slots"]) == 1
 
 
 # ---- Round 3 (12-15): values.md "under-recognized" rows and the silent Good band.

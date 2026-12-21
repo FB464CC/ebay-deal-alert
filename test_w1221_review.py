@@ -118,3 +118,13 @@ def test_an_offer_for_129_all_in_says_nothing_about_175(tmp_path):
                             size="42R", summary="Gray plaid wool overcoat")
     assert row["verdict"] == "OFFER_ALERTED"
     assert "~$129 all-in" in sent[-1][1] and "over your $175 max" not in sent[-1][1]
+
+
+# --- review/6: work bags too come round more often than Peter Millar -----------
+
+def test_coats_and_work_bags_both_beat_peter_millar_in_the_same_number_of_turns():
+    texts = [f["query"] for kind, f in fast.build_feed_schedule() if kind == "text"]
+    assert texts.count("briefcase") > texts.count("peter millar")
+    assert texts.count("overcoat") > texts.count("peter millar")
+    slots = {f["query"]: int(f.get("slots", 1)) for f in fast.VINTED_TEXT_FEEDS}
+    assert sum(slots[q] for q in ("peter millar", "briefcase", "overcoat", "topcoat")) == 9  # 7+1+1 before

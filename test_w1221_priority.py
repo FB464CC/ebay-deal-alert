@@ -28,4 +28,4 @@ def test_other_tops_and_other_makers_polos_stay(title, brand):
 
 def test_coats_come_round_more_often_than_peter_millar():
     texts = [f["query"] for kind, f in fast.build_feed_schedule() if kind == "text"]
-    assert texts.count("overcoat") == 2 * texts.count("peter millar") == 4 * texts.count("topcoat")
+    assert texts.count("overcoat") == 4 * texts.count("peter millar") == 4 * texts.count("topcoat")
