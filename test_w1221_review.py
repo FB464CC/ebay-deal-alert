@@ -40,3 +40,34 @@ def test_zips_and_sweaters_are_not_polos_whatever_the_seller_calls_them(title, s
 ])
 def test_real_polos_stay_off(title, summary):
     assert _pm(title, summary) == fast._PM_POLO_OFF
+
+
+# --- review/2: one Telegram ping, not three, when only its photo is slow -------
+
+def test_the_text_counts_as_sent_before_the_photo_is_up():
+    photo_may_finish = threading.Event()
+
+    def post(url, **_kwargs):
+        if url.endswith("/sendPhoto"):
+            photo_may_finish.wait(5)
+        return mock.Mock(ok=True, raise_for_status=mock.Mock())
+
+    with mock.patch.object(engine, "TELEGRAM_BOT_TOKEN", "t"), mock.patch.object(engine, "TELEGRAM_CHAT_ID", "1"), \
+            mock.patch.object(engine.requests, "post", side_effect=post):
+        thread = engine.telegram_mirror("STEAL x", "body", None, "https://images.example/a.jpg")
+        thread.join(timeout=0.5)
+        try:
+            assert thread.is_alive() and thread.sent == [True]
+        finally:
+            photo_may_finish.set()
+            thread.join(5)
+    assert thread.sent == [True]
+
+
+def test_a_failed_text_is_still_not_sent():
+    with mock.patch.object(engine, "TELEGRAM_BOT_TOKEN", "t"), mock.patch.object(engine, "TELEGRAM_CHAT_ID", "1"), \
+            mock.patch.object(engine.time, "sleep"), \
+            mock.patch.object(engine.requests, "post", side_effect=engine.requests.exceptions.ConnectionError()):
+        thread = engine.telegram_mirror("STEAL x", "body")
+        thread.join(5)
+    assert thread.sent != [True]

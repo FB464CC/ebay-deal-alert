@@ -8835,7 +8835,7 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 
-def _telegram_send(text, url=None, image_url=None, silent=False):
+def _telegram_send(text, url=None, image_url=None, silent=False, on_sent=None):
     # Owner 12-03 (sweep rec #22): the public Actions log gets only the first
     # word (the tier), never the listing title.
     api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
@@ -8865,6 +8865,8 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
         resp.raise_for_status()
         logger.info("telegram mirror sent (text): %s", (text.split() or [""])[0][:12])
         sent = True
+        if on_sent:
+            on_sent(True)  # before the photo: a slow photo must not make the caller resend
         if image_url:
             # Captioned, so two alerts at once can't swap photos.
             requests.post(f"{api}/sendPhoto", timeout=10, data={
@@ -8886,7 +8888,7 @@ def telegram_mirror(title, message, url=None, image_url=None, silent=False):
         return False
     sent = []
     thread = threading.Thread(
-        target=lambda: sent.append(_telegram_send(f"{title}\n{message}", url, image_url, silent)),
+        target=_telegram_send, args=(f"{title}\n{message}", url, image_url, silent, sent.append),
         daemon=True,
     )
     thread.sent = sent
