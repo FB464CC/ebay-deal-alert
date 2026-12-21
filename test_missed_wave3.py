@@ -19,6 +19,7 @@ def _pm_polo(price):
     return listing, result
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_price_table_reject_spends_no_photo_check(tmp_path, monkeypatch):
     # Audit 11-23: $13 PM polo, ~$15 all-in vs the $30 row -> rejected
     # "no AI check", yet the early photo look had already been paid for.
@@ -38,6 +39,7 @@ def test_price_table_reject_spends_no_photo_check(tmp_path, monkeypatch):
     assert result["reason"].startswith("price table:")
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_cheap_polo_still_gets_its_early_look(tmp_path, monkeypatch):
     monkeypatch.setattr(fast, "VINTED_PRESCREEN_MAX_PER_RUN", 0)
     lane = _lane(tmp_path)

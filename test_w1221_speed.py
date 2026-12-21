@@ -24,7 +24,7 @@ def _asked(lane, feed, reads):
 
 def test_production_coat_and_bag_feeds_have_no_cap():
     uncapped = {f["query"] for f in fast.VINTED_TEXT_FEEDS if f.get("max_price") is None}
-    assert uncapped == {"overcoat", "briefcase"}
+    assert uncapped == {"overcoat", "topcoat", "briefcase"}
 
 
 def test_a_feed_without_a_cap_also_asks_a_new_question_each_read(tmp_path):

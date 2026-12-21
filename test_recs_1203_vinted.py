@@ -112,6 +112,7 @@ def test_steal_only_shoe_offer_ping_needs_the_near_bar_limit(tmp_path):
 
 # --- #3 Peter Millar full alerts need a Steal --------------------------------
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_peter_millar_great_deal_is_not_a_full_alert(tmp_path):
     row, send, _ntfy = _pipe(tmp_path, "Peter Millar Crown Crafted Polo Size L", 10, "other", 35, 35,
                              strong={"size_on_tag": "L"})
@@ -195,6 +196,7 @@ def _shape(title, seller_title, brand="peter millar", category="other"):
     return fast._menswear_shape_reason(listing, brand, category)
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_seller_title_naming_another_maker_is_rejected_before_ai():
     assert "Donald Ross" in _shape("Peter Millar Donald Ross polo", "Donald Ross polo")
     assert "another maker" in _shape("Peter Millar Fish Hippie polo", "Mens Fish Hippie polo")
@@ -437,6 +439,7 @@ def test_instant_and_gift_lines_have_no_title(tmp_path, caplog, monkeypatch):
 
 # --- review 12-03 (R4-R9) -----------------------------------------------------
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_gamecocks_pm_keeps_its_great_deal_line(tmp_path):
     # R4: owner 11-17 "$12 gamecock PM polo" (50% line, $40 value).
     assert fast._pm_steal_only_reason(
@@ -448,6 +451,7 @@ def test_gamecocks_pm_keeps_its_great_deal_line(tmp_path):
     send.assert_called_once()
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_other_maker_spares_places_colours_and_other_brands():
     # R5 probe cases.
     assert "Under Armour" in _shape("Peter Millar Gamecocks Under Armour polo", "Gamecocks Under Armour polo")

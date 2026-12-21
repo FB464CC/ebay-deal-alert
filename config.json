@@ -5338,7 +5338,7 @@
     {"query": "seiko", "max_price": 400},
     {"query": "tissot", "max_price": 250},
     {"query": "hamilton watch", "max_price": 250},
-    {"query": "peter millar", "max_price": 90, "slots": 7},
+    {"query": "peter millar", "max_price": 90, "slots": 2},
     {"query": "longines", "max_price": 400},
     {"query": "margiela replica", "max_price": 150},
     {"query": "common projects", "max_price": 100},
@@ -5346,8 +5346,9 @@
     {"query": "hermes tie", "max_price": 40},
     {"query": "alden", "max_price": 200},
     {"query": "allen edmonds", "max_price": 120},
-    {"query": "briefcase", "max_price": null},
-    {"query": "overcoat", "max_price": null}
+    {"query": "briefcase", "max_price": null, "slots": 2},
+    {"query": "topcoat", "max_price": null},
+    {"query": "overcoat", "max_price": null, "slots": 4}
   ],
   "VINTED_LANE_SEARCHES": [
     {"id": "vinted-overcoat", "lane": "overcoat", "query": "overcoat -women -womens -womans -ladies -girls -kids -boys -boy -damen -donna -female -her -woman -junior -youth -toddler", "size": null, "enabled": true, "profile": "fast", "platforms": ["vinted"], "ebay": false, "category": "outerwear"},

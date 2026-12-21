@@ -1966,6 +1966,9 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     other_maker = _seller_title_other_maker(listing, brand_key)
     if other_maker:
         return f"seller title names another maker: {other_maker}"
+    # Title only, before any photo check is paid for; the photos catch the rest.
+    if PM_POLOS_OFF and brand_key == "peter millar" and _VINTED_POLO.search(title) and not _PM_NOT_A_POLO.search(title):
+        return _PM_POLO_OFF
     # Owner 11-11: a FAST ping went out for a "Zegna Sport" fleece. Mainline only.
     if brand_key == "zegna" and _VINTED_ZEGNA_DIFFUSION.search(title):
         return "Z Zegna / Zegna Sport diffusion line, mainline Zegna only"
@@ -2719,7 +2722,7 @@ def _log_unrouted(item, source):
     # 12-08: rows with the house only in the description left no trace at all.
     if not _UNROUTED_HOUSES.search(title) and source not in {
         "cucinelli", "loro piana", "kiton", "brioni", "zegna", "purple label",
-        "overcoat",  # W1221: hundreds of rows a run were dropped without a trace
+        "overcoat", "topcoat",  # W1221: hundreds of rows a run were dropped without a trace
     }:
         return
     logger.info(
@@ -3574,10 +3577,16 @@ _PM_NOT_A_POLO = re.compile(
 )
 
 
+# Owner 12-21: "no more PM polos", Crown Crafted and Gamecocks included. False
+# goes back to the 12-08 rule (Crown Crafted, Gamecocks or a visible crown).
+PM_POLOS_OFF = bool(engine._CONFIG.get("VINTED_PM_POLOS_OFF", True))
+_PM_POLO_OFF = "Peter Millar polos are off (owner 12-21)"
+
+
 def _pm_plain_polo_reason(result):
     """Owner 12-08, Peter Millar polos: "crown crafted/gamecocks only, or if it
     specifically has a crown on the back or front, with no other logos". Other
-    logos are vetoed on their own."""
+    logos are vetoed on their own. Since 12-21 all of them are off (PM_POLOS_OFF)."""
     if result.get("vinted_brand_key") != "peter millar":
         return None
     title = str((result.get("listing") or {}).get("title") or "")
@@ -3586,6 +3595,8 @@ def _pm_plain_polo_reason(result):
         _VINTED_POLO.search(summary)
         or _price_table_row(result, summary) == VINTED_PRICE_TABLE[("peter millar", "polo")]
     )
+    if polo and PM_POLOS_OFF:
+        return _PM_POLO_OFF
     if (
         not polo or _is_crown_crafted(result) or _is_gamecocks(result)
         or result.get("peter_millar_back_crown_visible") is True

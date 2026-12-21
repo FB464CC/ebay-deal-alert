@@ -1013,6 +1013,7 @@ def test_prescreen_errors_and_unparseable_responses_fail_open(tmp_path, monkeypa
         assert result["vinted_prescreen_answer"] is None
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_prescreen_only_explicit_false_drops_before_real_ai(tmp_path, monkeypatch):
     monkeypatch.setattr(fast, "VINTED_PRESCREEN_MAX_PER_RUN", 1)  # prescreen on
 
@@ -1105,6 +1106,7 @@ def test_low_jev_score_skips_real_ai(tmp_path):
     assert seen
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_ai_pass_sends_alert(tmp_path):
     _lane_obj, photo, strong, send, seen = _run_one_pipeline(tmp_path)
     photo.assert_called_once()
@@ -1192,6 +1194,7 @@ def test_golf_shadow_records_probability_without_skipping(tmp_path):
     assert row["jev_image_iron_set"] == 0.01
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 @mock.patch.object(fast, "VINTED_RESALE_FLOOR_MAX", 0.0)  # mechanism with the floor off
 def test_generic_peter_millar_polo_at_25_resale_never_alerts(tmp_path):
     # 11-20: no resale floor; $12 against $25 resale fails the deal rating.
@@ -1236,6 +1239,7 @@ def test_brooks_brothers_keeps_full_resale_floor(tmp_path):
     assert "below $150 brand floor" in row["reason"]
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_peter_millar_ten_dollar_list_at_35_resale_alerts_after_second_look(
     tmp_path,
 ):
@@ -1262,6 +1266,7 @@ def test_peter_millar_ten_dollar_list_at_35_resale_alerts_after_second_look(
     assert row["deal_rating"] == "Steal"
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_peter_millar_twenty_dollar_list_at_35_resale_does_not_alert(tmp_path):
     listing, result = _apparel_listing_result(
         "Peter Millar Crown Crafted Polo Size L",
@@ -2971,6 +2976,7 @@ def test_letter_size_ignores_apostrophe_s():
     assert fits(search, {"title": "Peter Millar Gamecocks Polo size L"})
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_office_wardrobe_only():
     # Owner 11-11: trousers, shoes, belts, ties off; office dress shirts only.
     def listing(title, price=10, size="L"):
@@ -4102,6 +4108,7 @@ def test_rate_limited_photo_check_retries_on_the_strong_model_before_free_backup
     ]
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_sanity_check_runs_beside_the_strong_look_not_after_it(tmp_path):
     # Audit 11-16: the text sanity pass waited for the strong look (~2 s of
     # every alert) though it only needs the first photo check's answer.
@@ -4225,6 +4232,7 @@ def test_offer_alert_sanity_check_runs_beside_the_strong_look(tmp_path):
     assert ntfy.call_args.args[0].startswith("OFFER Canali")
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_gamecock_title_is_not_rejected_for_a_generic_collegiate_photo_summary(tmp_path):
     # Audit 11-16: "$12 Peter Millar Gamecock Polo" died as "other school/team
     # gear (collegiate)" because the photo summary never said "Gamecock".
@@ -4329,6 +4337,7 @@ def test_price_table_brand_is_the_house_not_the_mill_cloth():
     assert capped("Men's cashmere sweater", 900.0, "Kiton label") == (200, True)
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_no_ai_call_when_the_price_table_already_rules_out_a_great_deal(tmp_path):
     # Audit 11-17: 105 of 236 first looks were PM polos/quarter-zips whose
     # table row (the most the AI's resale can be) was under twice the price.
@@ -4794,6 +4803,7 @@ def test_stall_watchdog_is_armed_before_the_first_poll(tmp_path):
     assert "request" in events and events.index("arm") < events.index("request")
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_price_table_veto_runs_before_any_photo_ai_or_seller_request(tmp_path):
     # Audit 11-23: 115 of 276 price-table rejects (11-20..11-23) had already
     # paid a photo check, started beside the seller lookup.

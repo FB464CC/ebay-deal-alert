@@ -32,6 +32,7 @@ def test_zegna_polo_is_not_floor_rejected_and_alerts_on_mean_resale(tmp_path):
     assert "brand floor" not in str(row.get("reason"))
 
 
+@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 @mock.patch.object(fast, "VINTED_RESALE_FLOOR_MAX", 0.0)  # mechanism with the floor off
 def test_fifty_cent_item_worth_ten_is_not_floor_rejected(tmp_path):
     listing, result = _apparel_listing_result(

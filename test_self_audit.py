@@ -48,7 +48,8 @@ def test_window_and_counts(tmp_path):
     assert len(loaded) == 10  # old row dropped
     rep = sa.analyze(loaded)
     assert rep["decisions"] == 9 and rep["alerts"] == 3 and rep["feedback"] == 1
-    assert rep["blind"] == {"STRONG_LOOK_UNAVAILABLE": 1, "NO_AI_BUDGET": 1}
+    assert rep["blind"] == {
+        "STRONG_LOOK_UNAVAILABLE": 1, "NO_AI_BUDGET": 1, "CRASHED": 0, "DELIVERY_FAILED": 0}
 
 
 def test_alert_mix(tmp_path):
