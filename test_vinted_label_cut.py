@@ -69,3 +69,22 @@ def test_any_maker_with_no_label_in_the_photos_says_so_up_front():
 def test_the_photo_check_is_asked_about_a_cut_label():
     prompt = fast._vinted_strong_prompt(_view(SELLER), "Zegna")
     assert '"maker_label_cut_out": bool' in prompt and "tag cut out" in prompt
+
+
+@pytest.mark.parametrize("text,unsure", [
+    (SELLER, True), ("I think it's Loro Piana, no tag", True), ("not sure if it's authentic", True),
+    ("Can't verify authenticity", True), ("no idea if real", True), ("Authenticity not guaranteed", True),
+    ("unbranded cashmere", True), ("probably authentic", True), ("I'm sure this is Kiton", False), ("pretty sure this is Kiton", True),
+    ("100% authentic, bought at Neiman Marcus", False), ("Not sure of my size, fits like a L", False),
+    ("Pretty soft, worn twice", False), ("I think it fits a 42R", False), ("Guaranteed authentic", False),
+])
+def test_seller_unsure_of_the_brand(text, unsure):
+    assert fast._seller_unsure({"listing": {"title": "Zegna sweater", "description": text}}) is unsure
+
+
+def test_seller_unsure_is_valued_at_half_and_said_up_front():
+    view = _view("I believe it's Zegna, great condition", resale=200, strong=160)
+    assert _veto(view) is None and view["vinted_seller_unsure"] and not view.get("vinted_label_cut")
+    assert view["vinted_conservative_resale_value"] == 90
+    assert "SELLER ISN'T SURE" in fast._alert_details(view)
+    assert "seller unsure" in _veto(_view("I believe it's Zegna"))

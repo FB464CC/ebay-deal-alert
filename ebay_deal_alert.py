@@ -10208,6 +10208,7 @@ def append_alert_log(
         "vinted_gap_steal",
         "vinted_over_owner_max",
         "vinted_label_cut",
+        "vinted_seller_unsure",
         "vinted_strong_size_on_tag",
         "vinted_strong_lone_tailoring",
         "vinted_strong_crown",
@@ -10460,7 +10461,7 @@ def alert_urgency(result):
     if (result.get("listing") or {}).get("platform") == "vinted":
         if result.get("vinted_over_owner_max"):
             return 3, ["coat"]  # owner 12-21: over $175 is only "nice to know"
-        if result.get("vinted_label_cut"):
+        if result.get("vinted_label_cut") or result.get("vinted_seller_unsure"):
             return 4, ["scissors"]  # owner 12-21: "theres no zegna tag ... that matters"
         if result.get("vinted_gap_coat") and not result.get("vinted_gap_steal"):
             return 4, ["coat"]  # owner 12-21: only a true steal rings loudest
@@ -11056,6 +11057,7 @@ def send_alert(result, *, feedback_item_id=None):
             listing.get("size"),
             f"~${float(all_in):.0f} all-in" if _finite_number(all_in) else None,
             "LABEL CUT OUT" if result.get("vinted_label_cut")
+            else "SELLER UNSURE OF BRAND" if result.get("vinted_seller_unsure")
             else "NO LABEL SHOWN" if result.get("vinted_strong_brand_label_visible_and_consistent") is False
             else None,
             # The seller flag sat 6 lines down the body, past the iOS cut.
