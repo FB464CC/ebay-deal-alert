@@ -200,7 +200,8 @@ def test_zero_review_louis_vuitton_briefcase_blocked(tmp_path):
     send.assert_called_once()
 
 
-def test_no_flat_cap_blocks_a_400_coat_worth_2000(tmp_path):
+def test_feeds_have_no_flat_cap_but_no_coat_past_250_pings(tmp_path):
+    """Owner 12-15: no flat caps on the feeds. Owner 12-21: "go 250", so a coat stops there."""
     for search in LANES.values():
         assert "max_price" not in search
     for feed in fast.VINTED_TEXT_FEEDS:
@@ -209,8 +210,8 @@ def test_no_flat_cap_blocks_a_400_coat_worth_2000(tmp_path):
     item = _item("Kiton cashmere overcoat 52L", 400, "Kiton", size="52L")
     with mock.patch.dict(fast.VINTED_PRICE_TABLE, {("kiton", "overcoat"): (2000, 9000)}):
         send, _photo, row = _run(tmp_path, item, COAT, ai_resale=1500, tag="52L")
-    send.assert_called_once()
-    assert row["deal_rating"] in {"Steal", "Great Deal"}
+    send.assert_not_called()
+    assert "over $250 all-in" in row["reason"]
 
 
 def test_one_new_feed_joins_the_rotation_without_changing_rate_or_hermes_weight():
@@ -399,12 +400,7 @@ def test_colombo_cloth_overcoat_is_not_vetoed_for_the_store_label(tmp_path):
 
 
 def test_good_band_top_house_is_logged_not_pinged(tmp_path):
-    # Kiton row 716: all-in ~68% of the row fails the bar (Kiton takes offers, so the AI looks).
-    item = _item("Kiton cashmere overcoat 52R", 430, "Kiton", size="52R")
-    send, photo, row = _run(tmp_path / "a", item, COAT, ai_resale=716, tag="52R")
-    send.assert_not_called()
-    assert row["lane_good_band"] is True and row["lane_row_value"] == 716
-    assert row["vinted_expected_paid"] <= 716 * 0.70
+    # Coats left this band 12-21: past $250 they are skipped, under it a top house pings.
     # Hermes bag row 691 (no offers): ~45% all-in fails the 40% bar, still the band.
     item = _item("Hermes leather briefcase", 280, "Hermes", item_id="c2")
     send, photo, row = _run(tmp_path / "b", item, BRIEFCASE, ai_resale=691)
@@ -412,7 +408,7 @@ def test_good_band_top_house_is_logged_not_pinged(tmp_path):
     assert row["verdict"] == "REJECTED" and row["lane_good_band"] is True, row["reason"]
     assert row["lane_row_value"] == 691
     # Not a band house: same miss, no band field.
-    item = _item("Isaia cashmere overcoat 52R", 150, "Isaia", size="52R", item_id="c3")
+    item = _item("Isaia wool overcoat 52R", 150, "Isaia", size="52R", item_id="c3")
     send, photo, row = _run(tmp_path / "c", item, COAT, ai_resale=303, tag="52R")
     send.assert_not_called()
     assert "lane_good_band" not in row

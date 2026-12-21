@@ -124,8 +124,8 @@ def test_cheap_brand_new_seller_wrong_size_and_wrong_tag_are_skipped(tmp_path):
 
 
 def test_house_coat_over_its_bar_can_still_be_a_gap_coat(tmp_path):
-    """Aquascutum row $106: $88 all-in misses 40% of resale but is 92% off new."""
-    send, _p, row = _coat(tmp_path, "Aquascutum wool overcoat navy 42R", 73, retail=500,
+    """Aquascutum row $106: ~$66 all-in misses 40% of resale but is 94% off new."""
+    send, _p, row = _coat(tmp_path, "Aquascutum wool overcoat navy 42R", 52, retail=500,
                           summary="Navy wool overcoat", brand="Aquascutum")
     send.assert_called_once()
     assert row["vinted_gap_retail"] == 1100 and row["vinted_gap_retail_source"] == "rough"
@@ -150,7 +150,7 @@ def test_alert_text_leads_with_percent_off_new():
     assert "~$73 all-in vs ~$400 new (AI guess), used ones sell ~$60 (AI guess)" in body
     assert "Marginal" not in body
     assert engine.alert_urgency(result)[0] == 4
-    assert engine.alert_urgency({**result, "vinted_gap_off_retail_pct": 92})[0] == 5
+    assert engine.alert_urgency({**result, "vinted_gap_steal": True})[0] == 5
 
 
 def test_no_name_coat_pushed_over_the_top_price_by_shipping_is_skipped(tmp_path):
@@ -197,3 +197,66 @@ def test_maker_with_sold_data_only_shows_it_and_marks_new_as_a_guess(tmp_path):
 def test_brooks_brothers_coat_in_loro_piana_cloth_keeps_the_cloth_row():
     assert fast._lane_brand("Brooks Brothers wool overcoat 42R") == "brooks brothers"
     assert fast._lane_brand("Brooks Brothers Loro Piana Storm Wool Overcoat 42R") == "loro piana cloth"
+
+
+def test_a_coat_near_the_used_price_is_no_true_steal(tmp_path):
+    """Owner 12-21 "i want true steals": the $118 Aquascutum was 112% of the used price."""
+    send, _p, row = _coat(tmp_path / "a", "Aquascutum wool overcoat navy 42R", 73, retail=500,
+                          summary="Navy wool overcoat", brand="Aquascutum")
+    send.assert_not_called()
+    assert "not a true steal" in row["reason"]
+    # Called a Steal only at half the used price or less.
+    _s, _p, half = _coat(tmp_path / "b", "Barneys New York wool overcoat navy 42R", 45, retail=1500)
+    _s, _p, more = _coat(tmp_path / "c", "Barneys New York wool overcoat navy 42R", 75, retail=1500)
+    assert half["vinted_gap_steal"] is True and more["vinted_gap_steal"] is False
+
+
+def test_over_130_is_only_for_the_very_best():
+    for title in ("Neiman Marcus Loro Piana 100% Cashmere Overcoat Mens 42 L", "Brioni wool overcoat 42R",
+                  "Burberry Cashmere Overcoat L", "Saks Fifth Avenue pure cashmere overcoat 42R"):
+        assert fast._gap_coat_max(title) == 250, title
+    for title in ("Saks Fifth Avenue Wool Cashmere Blend Overcoat 42L", "Canali wool overcoat 42R",
+                  "Vintage 100% Cashmere Overcoat Black 42R", "Zegna 90% wool 10% cashmere overcoat 42R",
+                  "Brooks Brothers cashmere touch overcoat 42R"):
+        assert fast._gap_coat_max(title) == 130, title
+
+
+def test_over_175_pings_quietly_and_over_250_never(tmp_path):
+    title = "Neiman Marcus Loro Piana 100% Cashmere Overcoat Mens 42 L Black Long"
+    kw = dict(retail=4000, summary="Black cashmere overcoat", brand="Neiman Marcus", tag="42L", confidence="high")
+    with mock.patch.object(fast.VintedFastLane, "_ntfy") as quick:
+        send, _p, row = _coat(tmp_path / "a", title, 195, **kw)
+    send.assert_called_once()
+    quick.assert_not_called()
+    assert 175 < row["vinted_expected_paid"] < 250 and row["vinted_over_owner_max"] is True
+    result = send.call_args.args[0]
+    assert any("over your $175 max" in n for n in fast._owner_notes(result))
+    assert engine.alert_urgency(result)[0] == 3
+    with mock.patch.object(engine.requests, "post") as post, \
+            mock.patch.object(engine, "telegram_mirror", return_value=True) as mirror:
+        post.return_value.status_code = 200
+        engine.send_alert(result)
+    head, body = mirror.call_args.args[:2]
+    assert head.startswith("FYI over $175: COAT") and "STEAL" not in head
+    assert "over your $175 max" in body
+    send, _p, row = _coat(tmp_path / "b", title, 150, **kw)
+    send.assert_called_once()
+    assert not row.get("vinted_over_owner_max") and engine.alert_urgency(send.call_args.args[0])[0] >= 4
+    send, photo, row = _coat(tmp_path / "c", title, 240, **kw)
+    send.assert_not_called()
+    photo.assert_not_called()
+
+
+def test_a_blend_sold_as_pure_cashmere_is_not_worth_over_130(tmp_path):
+    send, _p, row = _coat(tmp_path, "Saks Fifth Avenue cashmere overcoat 42R black", 150, retail=3000,
+                          strong={"vinted_fabric_tag": "90% wool 10% cashmere"})
+    send.assert_not_called()
+    assert "says a blend" in row["reason"]
+
+
+def test_top_house_past_175_through_the_resale_path_is_quiet_too(tmp_path):
+    """Cucinelli used $752: $218 all-in clears the 40% bar, but is still over his max."""
+    send, _p, row = _coat(tmp_path, "Brunello Cucinelli wool overcoat navy 52", 190, retail=5500, size="52",
+                          summary="Navy wool overcoat", brand="Brunello Cucinelli", tag="52", confidence="high")
+    send.assert_called_once()
+    assert not row.get("vinted_gap_coat") and engine.alert_urgency(send.call_args.args[0])[0] == 3

@@ -10205,6 +10205,8 @@ def append_alert_log(
         "vinted_gap_retail",
         "vinted_gap_retail_source",
         "vinted_gap_used",
+        "vinted_gap_steal",
+        "vinted_over_owner_max",
         "vinted_strong_size_on_tag",
         "vinted_strong_lone_tailoring",
         "vinted_strong_crown",
@@ -10455,8 +10457,10 @@ def alert_urgency(result):
     # 3 to "active", which Focus/DND silences; 4-5 are time-sensitive. Vinted
     # steals sell in minutes and these already cleared every bar, so wake him.
     if (result.get("listing") or {}).get("platform") == "vinted":
-        if result.get("vinted_gap_coat") and (result.get("vinted_gap_off_retail_pct") or 0) < 85:
-            return 4, ["coat"]  # owner 12-21: the bigger share off new rings louder
+        if result.get("vinted_over_owner_max"):
+            return 3, ["coat"]  # owner 12-21: over $175 is only "nice to know"
+        if result.get("vinted_gap_coat") and not result.get("vinted_gap_steal"):
+            return 4, ["coat"]  # owner 12-21: only a true steal rings loudest
         return 5, ["fire", "white_check_mark"]
     if result.get("is_ending_soon_auction"):
         return 5, ["alarm_clock", "rotating_light"]
@@ -11039,7 +11043,8 @@ def send_alert(result, *, feedback_item_id=None):
         all_in = result.get("vinted_expected_paid")
         all_in = price if all_in is None else all_in
         head = " ".join(filter(None, (
-            ("STEAL " if (result.get("vinted_gap_off_retail_pct") or 0) >= 85 else "")
+            "FYI over $175:" if result.get("vinted_over_owner_max") else None,
+            ("STEAL " if result.get("vinted_gap_steal") and not result.get("vinted_over_owner_max") else "")
             + f"COAT {'' if result.get('vinted_gap_retail_source') == 'store price' else '~'}"
               f"{result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
             else str(result.get("deal_rating") or "DEAL").upper(),

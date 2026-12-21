@@ -3146,6 +3146,15 @@ VINTED_GAP_COAT_MAX = 95.0
 VINTED_GAP_COAT_MIN_OFF = 0.70
 VINTED_GAP_COAT_STRETCH_MAX = 130.0
 VINTED_GAP_COAT_STRETCH_OFF = 0.85  # also the line that is called a Steal
+# Owner 12-21, asked for a top price: "go 250 but i really wouldnt pay that ... its nice to
+# know. most id ever pay is like 175 and thats like toppppps. i want true steals". So past
+# $130 only the very best (_grail_coat); past $175 a quiet "just so you know" ping; past
+# $250 nothing. And 85% off new is no steal at the price used ones sell for: a gap coat
+# stays under 70% of a known sold value, and is only called a Steal at half or less.
+VINTED_COAT_OWNER_MAX = 175.0
+VINTED_COAT_HARD_MAX = 250.0
+VINTED_GAP_COAT_MAX_SOLD_SHARE = 0.70
+VINTED_GRAIL_COAT_MIN_SOLD = 400.0
 # Owner 12-21, on the first version ($300 floor, any maker): "i want super nice ones".
 # So a top house, a top store's own label, or pure cashmere/camel hair; Theory's $745 is the floor.
 VINTED_GAP_COAT_MIN_RETAIL = 745.0
@@ -3183,6 +3192,9 @@ _GAP_COAT_SOLD = (
 )
 
 
+_PURE_COAT_DISPROVED = re.compile(
+    r"\d\s?%\s*(?:\w+\s+){0,2}(?:wool|lana|nylon|poly\w+|viscose)|\b(?:wool|cashmere)[\s/&-]+(?:and\s+)?"
+    r"(?:wool|cashmere|blend)\b", re.IGNORECASE)
 _GAP_COAT_STORE_PRICED = frozenset({"brooks brothers", "theory", "cordings"})
 
 
@@ -3191,32 +3203,83 @@ def _gap_coat_sold(title):
     return next(((m, n) for p, m, n in _GAP_COAT_SOLD if re.search(p, str(title or ""), re.I)), None)
 
 
+_PURE_CASHMERE = re.compile(r"\b(?:cashmere|vicu[nñ]a)\b", re.IGNORECASE)
+_NOT_PURE_CASHMERE = re.compile(
+    r"\b(?:blend\w*|mix|wool|lana|poly\w*|nylon|viscose|rayon|camel|touch|feel|like)\b"
+    r"|(?<!\d)\d{1,2}\s?%", re.IGNORECASE)
+
+
+def _pure_cashmere_coat(title):
+    title = str(title or "")
+    return bool(_PURE_CASHMERE.search(title) and not _NOT_PURE_CASHMERE.search(title))
+
+
+def _grail_coat(title):
+    """The few coats worth more than $130: a house whose used coats sell for $400+, or
+    a named top maker's coat in pure cashmere/vicuna."""
+    brand = _lane_brand(title)
+    row = VINTED_PRICE_TABLE.get((brand, "overcoat"))
+    if row and row[0] >= VINTED_GRAIL_COAT_MIN_SOLD:
+        return True
+    named = row or re.search(
+        r"hickey|oxxford|hilton|barrie|gieves|barneys|bergdorf|neiman|saks\s*fifth|dior|valentino"
+        r"|\betro\b|jil\s*sander|lardini|tagliatore|herm[eè]s", str(title or ""), re.IGNORECASE)
+    return bool(named and _nice_coat(title) and _pure_cashmere_coat(title))
+
+
+def _gap_coat_max(title):
+    return VINTED_COAT_HARD_MAX if _grail_coat(title) else VINTED_GAP_COAT_STRETCH_MAX
+
+
+def _coat_over_owner_max(result):
+    """A coat past the most he would pay: it pings quietly and says so."""
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    return (_lane_kind(result.get("search_id")) == "overcoat"
+            and paid is not None and paid > VINTED_COAT_OWNER_MAX)
+
+
 def _is_gap_coat(result):
     """A 42R/42L (EU 52) coat the brand's own 40%-of-resale bar would not alert:
     no sold row for the maker, or priced over the bar."""
     if _lane_kind(result.get("search_id")) != "overcoat":
         return False
     paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
-    if paid is None or paid > VINTED_GAP_COAT_STRETCH_MAX:
+    if paid is None or paid > _gap_coat_max((result.get("listing") or {}).get("title")):
         return False
     row = _price_table_row(result)
     return row is None or paid > row[0] * 0.4
 
 
-def _no_row_coat_too_dear(result):
-    """A coat with no sold row that shipping pushed past the gap price: without this
-    it would be judged on the AI's own resale guess."""
-    return (
-        _lane_kind(result.get("search_id")) == "overcoat"
-        and _price_table_row(result) is None
-        and not _is_gap_coat(result)
-    )
+def _coat_too_dear(result):
+    """A coat past $250 all-in, or one with no sold row that shipping pushed past the gap
+    price: without this it would be judged on the AI's own resale guess."""
+    if _lane_kind(result.get("search_id")) != "overcoat":
+        return False
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    return (paid is not None and paid > VINTED_COAT_HARD_MAX) or (
+        _price_table_row(result) is None and not _is_gap_coat(result))
 
 
 def _gap_coat_text(result):
     listing = result.get("listing") or {}
     return " ".join(str(v or "") for v in (
         listing.get("title"), result.get("vinted_ai_summary"), result.get("vinted_fabric_tag")))
+
+
+def _dear_blend_reason(result):
+    """Past $130 on the word "cashmere" alone, but the tag or seller says a blend. Run
+    again after the second look, the first one that reads the fabric tag."""
+    listing = result.get("listing") or {}
+    row = _price_table_row(result)
+    if (
+        (engine._sane_ai_price(result.get("vinted_expected_paid")) or 0) > VINTED_GAP_COAT_STRETCH_MAX
+        and _pure_cashmere_coat(listing.get("title"))
+        and (row is None or row[0] < VINTED_GRAIL_COAT_MIN_SOLD)
+        and _PURE_COAT_DISPROVED.search(
+            f"{result.get('vinted_fabric_tag') or ''} {listing.get('description') or ''}")
+    ):
+        return "gap coat: over $130 for pure cashmere, but the tag or seller says a blend"
+    return None
 
 
 def _gap_coat_reason(result):
@@ -3257,10 +3320,22 @@ def _gap_coat_reason(result):
     store = row is not None and _lane_brand(listing.get("title")) in _GAP_COAT_STORE_PRICED
     result["vinted_gap_retail_source"] = "store price" if store else "rough" if row else "AI guess"
     sold = None if row else _gap_coat_sold(listing.get("title"))
-    result["vinted_gap_used"] = row[0] if row else sold[0] if sold else None
+    # The sold rows are mostly wool: they say nothing about a pure cashmere coat.
+    title = listing.get("title")
+    pure = _pure_cashmere_coat(title)
+    used = None if pure else row[0] if row else sold[0] if sold else None
+    result["vinted_gap_used"] = used
+    if _dear_blend_reason(result):
+        return _dear_blend_reason(result)
     need = VINTED_GAP_COAT_MIN_OFF if paid <= VINTED_GAP_COAT_MAX else VINTED_GAP_COAT_STRETCH_OFF
     if round(off, 2) < need:
         return f"gap coat: {off:.0%} off ~${retail:g} new, needs {need:.0%} at ${paid:.0f} all-in"
+    if used and paid > used * VINTED_GAP_COAT_MAX_SOLD_SHARE:
+        return (f"gap coat: ${paid:.0f} all-in is {paid / used:.0%} of the ~${used:g} used ones sell for, "
+                f"not a true steal (max {VINTED_GAP_COAT_MAX_SOLD_SHARE:.0%})")
+    worth = used or engine._sane_ai_price(result.get("estimated_resale_value"))
+    result["vinted_gap_steal"] = bool(
+        round(off, 2) >= VINTED_GAP_COAT_STRETCH_OFF and worth and paid <= worth * 0.5)
     return None
 
 
@@ -3285,15 +3360,17 @@ def _lane_reason(listing, search):
         ):
             return f"overcoat lane: size {size or '?'} is not 42R/42L/EU 52 (owner 12-15)"
     brand = _lane_brand(title)
-    if kind == "overcoat" and (brand, kind) not in VINTED_PRICE_TABLE:
-        if not _nice_coat(title):
+    if kind == "overcoat":
+        rowless = (brand, kind) not in VINTED_PRICE_TABLE
+        if rowless and not _nice_coat(title):
             return "gap coat: not a top maker or pure cashmere/camel (owner 12-21: super nice only)"
         # The price check here saves the page request; the landed price is checked
         # again once shipping is known.
         price = engine._sane_ai_price((listing.get("price") or {}).get("value"))
-        if price is not None and price * (1 + engine.SALES_TAX_RATE) > VINTED_GAP_COAT_STRETCH_MAX:
-            return (f"gap coat: ${price:g} list is over ${VINTED_GAP_COAT_STRETCH_MAX:g} all-in "
-                    "(no resale row for this maker)")
+        most = _gap_coat_max(title) if rowless else VINTED_COAT_HARD_MAX
+        if price is not None and price * (1 + engine.SALES_TAX_RATE) > most:
+            return (f"gap coat: ${price:g} list is over ${most:g} all-in"
+                    + (" (no resale row for this maker)" if rowless else " (owner 12-21)"))
         return None
     if (brand, kind) not in VINTED_PRICE_TABLE:
         lane = "work-bag" if kind == "bag" else kind
@@ -3676,6 +3753,8 @@ def _owner_notes(result):
     if (_lane_kind(result.get("search_id")) == "overcoat" and _letter_l_coat(listing)
             and not re.search(r"\d", str(result.get("vinted_strong_size_on_tag") or ""))):
         notes.append("listed only as L: ask if it is a 42")
+    if _coat_over_owner_max(result):
+        notes.append(f"over your ${VINTED_COAT_OWNER_MAX:g} max, just so you know")
     if _VINTED_FRENCH_CUFF.search(f"{title} {result.get('vinted_ai_summary') or ''}"):
         notes.append("French cuffs: needs cufflinks")
     if _VINTED_SUIT.search(title) and _pants_waist_fits(listing) is False:
@@ -4763,7 +4842,7 @@ class VintedFastLane:
             flaws = result.get("vinted_strong_flaws_found")
             return f"condition grade {condition or 'missing'} below good: {flaws or 'no detail'}"
         if gap_coat:
-            return None  # price already judged on % off new (_gap_coat_reason)
+            return _dear_blend_reason(result)  # price already judged (_gap_coat_reason)
         floor = _vinted_resale_minimum(result)
         strong_resale = result.get("vinted_strong_estimated_resale_value")
         if strong_resale is None:
@@ -5037,6 +5116,10 @@ class VintedFastLane:
         age_m = getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))
         row = _price_table_row(result)
         resale = row[0] if row is not None else floor
+        if _lane_kind(result.get("search_id")) == "overcoat" and (
+            (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE) > VINTED_COAT_OWNER_MAX
+        ):
+            return False  # past his $175 it is a quiet full alert, never a FAST ping
         if (
             row is not None and not elite_knit and not pm_top
             and (price * 1.05 + 0.70) * (1 + engine.SALES_TAX_RATE) > row[0] * VINTED_INSTANT_MAX_ROW_SHARE
@@ -6372,11 +6455,13 @@ class VintedFastLane:
         strict = category in VINTED_STRICT_SELLER_CATEGORIES or _lane_strict_seller(
             search.get("id"), listing.get("title"))
         gap_coat = _is_gap_coat(result)
-        if _no_row_coat_too_dear(result):
+        if _coat_too_dear(result):
             self._finish(conn, result, item_id, fingerprint, total_price, (
                 f"gap coat: ~${result.get('vinted_expected_paid') or 0:.0f} all-in is over "
-                f"${VINTED_GAP_COAT_STRETCH_MAX:g} (no resale row for this maker)"))
+                f"${_gap_coat_max(listing.get('title')):g}"))
             return
+        if _coat_over_owner_max(result):
+            result["vinted_over_owner_max"] = True
         strict = strict or gap_coat  # owner 12-21: "seller with reviews"
         if category == "gift":
             self._gift_alert(conn, item, listing, result, fingerprint, total_price)
