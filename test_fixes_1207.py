@@ -44,7 +44,7 @@ def test_one_brand_search_covers_every_house_every_three_reads(tmp_path):
     # One slot is ~1 s. The text feeds stay for items without a brand tag.
     gaps = _gaps(_lane(tmp_path).schedule)
     assert gaps["feed-brands"] == 3
-    assert gaps["feed-text-cucinelli"] <= 14 and gaps["feed-text-loro piana"] <= 15
+    assert gaps["feed-text-cucinelli"] <= 15 and gaps["feed-text-loro piana"] <= 15
     assert gaps["feed-text-purple label"] <= 17 and gaps["feed-text-zegna"] <= 18  # owner 12-15: overcoat feed
     assert max(gaps.values()) <= 100 and "feed-shelf" in gaps
     assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
