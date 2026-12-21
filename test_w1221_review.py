@@ -101,7 +101,20 @@ def test_doubt_about_something_else_keeps_full_value(desc):
 
 @pytest.mark.parametrize("desc", [
     "not sure if real or fake", "don't know if it's authentic", "not sure of the brand",
-    "can't verify that this is genuine", "I don't know if it is real, sold as is", "not sure if it's real Zegna",
+    "can't verify that this is genuine", "I don't know if it is real, sold as is", "not sure if it's real Zegna", "not sure if it was ever authenticated",
 ])
 def test_doubt_about_the_brand_still_halves(desc):
     assert fast._seller_unsure({"listing": {"title": "Zegna sweater", "description": desc}})
+
+
+# --- review/5: an offer that is under his coat maximum doesn't say it is over ---
+
+
+def test_an_offer_for_129_all_in_says_nothing_about_175(tmp_path):
+    sent = []
+    real = fast.VintedFastLane._ntfy
+    with mock.patch.object(fast.VintedFastLane, "_ntfy", lambda self, *a, **k: sent.append(a) or real(self, *a, **k)):
+        row, _pushes = _run(tmp_path, "Loro Piana wool overcoat plaid 42R", 180, "Loro Piana", COAT, 800,
+                            size="42R", summary="Gray plaid wool overcoat")
+    assert row["verdict"] == "OFFER_ALERTED"
+    assert "~$129 all-in" in sent[-1][1] and "over your $175 max" not in sent[-1][1]

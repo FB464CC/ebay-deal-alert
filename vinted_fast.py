@@ -3807,7 +3807,7 @@ _LABEL_NOT_CUT = re.compile(r"\b(?:not|never|isn'?t|wasn'?t|hasn'?t)\s+(?:been\s
 
 # Same sweater: "pretty sure brand is ermenegildo zegna". A seller who doubts the
 # brand can't sell it as the brand, and neither could he.
-_DOUBT_BRAND = (r"(?:(?:real|genuine|authentic)(?!\s+(?:leather|suede|cashmere|wool|silk|fur|horn|gold|silver|mother))"
+_DOUBT_BRAND = (r"(?:authenticat\w*|(?:real|genuine|authentic)(?!\s+(?:leather|suede|cashmere|wool|silk|fur|horn|gold|silver|mother))"
                 r"|authenticity|legit\w*|fake|replica|brand(?!\s+new)|designer)\b")
 # Up to 30 characters of the same thought: "not sure of size, designer shirt" is about the size.
 _DOUBT_GAP = r"\b(?:(?!\bbut\b)[^.,;\n]){0,30}\b"
@@ -5182,7 +5182,8 @@ class VintedFastLane:
             f"~${view['vinted_conservative_resale_value']:.0f}. {title}\n"
             "Not a steal at list. If they accept or counter, nothing is charged "
             "until you press Buy now."
-            f"\n{_alert_details(result)}"
+            # The view, so "over your $175 max" is about the price asked, not list.
+            f"\n{_alert_details({**result, 'vinted_expected_paid': view['vinted_expected_paid']})}"
             + (f"\n{_ship_note(listing)}" if _ship_note(listing) else ""),
             # Audit 11-23: 74 offer/message pushes in 30 days, 0 feedback taps,
             # so offers stop buzzing; Telegram still gets them, silently.
