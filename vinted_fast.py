@@ -6107,7 +6107,12 @@ class VintedFastLane:
             # A price cut is not "new" to the restored cursor, so ask for it by id.
             self._retry_due.add(f"vinted:{_raw_vinted_item_id(item)}")
             raise  # not marked seen: the poll after the backoff retries it
-        except Exception:
+        except Exception as exc:
+            # 12-21: a crash left no row, so the audit could not see it.
+            listing = marketplaces._vinted_item_to_listing(item)
+            if listing:
+                self._log_result({"listing": listing, "search_id": target.get("id"), "verdict": "CRASHED",
+                                  "reason": f"item check crashed: {exc!r}"[:200]})
             # Sweep 12-02: an error must not leave a FAST ping with no follow-up.
             self._followup_if_silent(item)
             raise

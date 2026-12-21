@@ -22,7 +22,7 @@ def is_alert(r):
 
 def is_bar_reject(r):
     return r.get("verdict") == "REJECTED" and "of conservative" in str(r.get("reason") or "")
-BLIND = ("STRONG_LOOK_UNAVAILABLE", "NO_AI_BUDGET")
+BLIND = ("STRONG_LOOK_UNAVAILABLE", "NO_AI_BUDGET", "DELIVERY_FAILED", "CRASHED")
 NEAR_MISS_PCT = 0.10
 STRONG_FRACTION = 0.4
 PUSH_MAX = 900
