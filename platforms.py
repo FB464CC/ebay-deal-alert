@@ -2043,6 +2043,11 @@ def _vinted_item_creation_date(item):
     return created.isoformat().replace("+00:00", "Z")
 
 
+# W1221: one shop titles its pieces "Ralph-lauren-purple-label Men's ...", so the
+# "purple label" phrase never matched and the row was dropped unjudged.
+_HYPHEN_HOUSE_RE = re.compile(r"\b(purple)-(?=label\b)", re.IGNORECASE)
+
+
 def _vinted_item_to_listing(item):
     # The search response carries a full "photos" gallery array, not
     # just the single cover "photo" - confirmed live (4 real photos on
@@ -2081,7 +2086,7 @@ def _vinted_item_to_listing(item):
     return make_listing(
         "vinted",
         item.get("id"),
-        _fold_accents(item.get("title")),
+        _HYPHEN_HOUSE_RE.sub(r"\1 ", _fold_accents(item.get("title")) or ""),
         _dget(_dget(item, "price"), "amount"),
         (
             f"{VINTED_WEB_URL}{item.get('url')}"
