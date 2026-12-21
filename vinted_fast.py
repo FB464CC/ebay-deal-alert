@@ -2907,6 +2907,13 @@ VINTED_PRICE_TABLE = {
     ("caruso", "overcoat"): (222, 3500),  # Caruso/Cifonelli/Sartorio/Stile Latino n=3 median 250, p75 318
     ("paul stuart", "overcoat"): (171, 1700),  # n=30 median 201
     ("aquascutum", "overcoat"): (106, 1100),  # n=92 median 125
+    # 12-21 (coat-prices-sonnet.md): eBay used sold Sep 22-Dec 21, same 85% rule. New =
+    # the maker's cheapest plain wool-type topcoat at list, read on its own store page
+    # 12-21. London Fog is the price Macy's sells it at ($395 list, 70% off).
+    ("brooks brothers", "overcoat"): (123, 900),  # n=200 median 145; $898 list
+    ("theory", "overcoat"): (110, 745),  # n=35 median 130
+    ("cordings", "overcoat"): (148, 746),  # n=5 median 157, p75 211
+    ("london fog", "overcoat"): (48, 120),  # n=202 median 57
     # Bags (leather only). Goyard has no row: coated canvas and the most faked.
     ("hermes", "bag"): (691, 8000),  # Depeches/briefcase n=26 median 813 (all n=53 $1500)
     ("bottega veneta", "bag"): (453, 3500),  # intrecciato n=57 median 533
@@ -2964,6 +2971,7 @@ _LANE_BRANDS = (
     ("paul stuart", r"paul\s*stuart"), ("aquascutum", r"aquascutum"),
     # Review 12-15: the row is Polo/RRL; plain "Ralph Lauren", Lauren and Chaps coats are not.
     ("ralph lauren", r"polo\s+ralph\s*lauren|\brrl\b"),
+    ("theory", r"\btheory\b"), ("cordings", r"\bcordings\b"), ("london fog", r"london\s*fog"),
     ("swaine adeney brigg", r"swaine\s*adeney|adeney\s*brigg"),
     # Modern Coach is branded "Coach New York": the row needs "made in NY" or vintage.
     ("coach nyc", r"\bcoach\b(?=.*(?:made\s+in\s+(?:new\s*york|nyc)|\bvintage\b))"
@@ -3041,7 +3049,10 @@ def _lane_brand(title):
     brand = _price_table_brand(title, lane=True)
     if brand in {"loro piana", "zegna"} and (not _LANE_MILL_LEAD.search(title) or _LANE_CLOTH.search(title)):
         brand = "loro piana cloth" if brand == "loro piana" else None
-    if not any((brand, kind) in VINTED_PRICE_TABLE for kind in ("overcoat", "bag")):
+    # Brooks Brothers got its own coat row 12-21; its coats in LP Storm cloth keep the cloth row.
+    if brand == "brooks brothers" or not any(
+        (brand, kind) in VINTED_PRICE_TABLE for kind in ("overcoat", "bag")
+    ):
         brand = next((c for c, p in _LANE_CLOTH_ROWS if re.search(p, title, re.IGNORECASE)), brand)
     return brand
 
@@ -3121,6 +3132,27 @@ _GAP_COAT_WOOL_SHARE = re.compile(
     r"(?:lambswool|wool|cashmere|camel|alpaca|vicu[nñ]a|lana)", re.IGNORECASE)
 
 
+# eBay used sold medians, Sep 22-Dec 21 2026, n >= 10 (coat-prices-sonnet.md, 12-21), for
+# makers whose new price nobody could source. Shown in the ping only, never a gate: the
+# new price there is still the AI's guess and the ping says so.
+_GAP_COAT_SOLD = (
+    (r"botany\s*500", 50, 28), (r"cerruti", 73, 31), (r"\bmaitland\b", 64, 16),
+    (r"\bfalcone\b", 63, 10), (r"christian\s*dior", 178, 60), (r"hickey\s*freeman", 119, 56),
+    (r"pierre\s*cardin", 100, 44), (r"lord\s*(?:&|and)\s*taylor", 92, 18),
+    (r"marshall\s*field", 84, 10), (r"\bl\.?\s?l\.?\s*bean", 56, 13), (r"lands['\u2019]?\s*end", 37, 14),
+    (r"silver\s*cloud", 46, 40), (r"bill\s*blass", 69, 25), (r"pronto\s*uomo", 45, 11),
+    (r"andrew\s*marc", 42, 12), (r"cardinal\s+of\s+canada", 74, 18),
+)
+
+
+_GAP_COAT_STORE_PRICED = frozenset({"brooks brothers", "theory", "cordings", "london fog"})
+
+
+def _gap_coat_sold(title):
+    """(median, sales) for a maker with sold data but no sourced new price, else None."""
+    return next(((m, n) for p, m, n in _GAP_COAT_SOLD if re.search(p, str(title or ""), re.I)), None)
+
+
 def _is_gap_coat(result):
     """A 42R/42L (EU 52) coat the brand's own 40%-of-resale bar would not alert:
     no sold row for the maker, or priced over the bar."""
@@ -3182,6 +3214,12 @@ def _gap_coat_reason(result):
     off = 1 - paid / retail
     result["vinted_gap_off_retail_pct"] = round(off * 100)
     result["vinted_gap_retail"] = retail
+    # The ping says where the new price came from: only the 12-21 rows were read on a
+    # store page; the 12-15 rows are rough, and no row at all is the AI's guess.
+    store = row is not None and _lane_brand(listing.get("title")) in _GAP_COAT_STORE_PRICED
+    result["vinted_gap_retail_source"] = "store price" if store else "rough" if row else "AI guess"
+    sold = None if row else _gap_coat_sold(listing.get("title"))
+    result["vinted_gap_used"] = row[0] if row else sold[0] if sold else None
     need = VINTED_GAP_COAT_MIN_OFF if paid <= VINTED_GAP_COAT_MAX else VINTED_GAP_COAT_STRETCH_OFF
     if round(off, 2) < need:
         return f"gap coat: {off:.0%} off ~${retail:g} new, needs {need:.0%} at ${paid:.0f} all-in"

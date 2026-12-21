@@ -10203,6 +10203,8 @@ def append_alert_log(
         "vinted_gap_coat",
         "vinted_gap_off_retail_pct",
         "vinted_gap_retail",
+        "vinted_gap_retail_source",
+        "vinted_gap_used",
         "vinted_strong_size_on_tag",
         "vinted_strong_lone_tailoring",
         "vinted_strong_crown",
@@ -10746,13 +10748,16 @@ def send_alert(result, *, feedback_item_id=None):
         gap_pct = result.get("vinted_gap_off_retail_pct")
         if result.get("vinted_gap_coat"):
             # Owner 12-21: gap coats are ranked by % off new; resale is context.
-            used = _format_estimated_usd(result.get("estimated_resale_value"))
+            # 12-21: real store and sold prices where we have them, a guess called a guess.
+            source = result.get("vinted_gap_retail_source") or "AI guess"
+            sold = result.get("vinted_gap_used")
+            used = _format_estimated_usd(sold or result.get("estimated_resale_value"))
             message = (
-                f"GAP COAT, {gap_pct}% off new: {vinted_item} - "
+                f"GAP COAT, {'' if source == 'store price' else '~'}{gap_pct}% off new: {vinted_item} - "
                 f"~${_money_without_noise(vinted_expected)} all-in vs "
                 f"~${_money_without_noise(result.get('vinted_gap_retail'))} new"
-                + (f", ~${used} used" if used else "")
-                + " (estimates)"
+                + f" ({source})"
+                + (f", used ones sell ~${used}" + (" (eBay sold)" if sold else " (AI guess)") if used else "")
             )
         else:
             message = (
@@ -11035,7 +11040,8 @@ def send_alert(result, *, feedback_item_id=None):
         all_in = price if all_in is None else all_in
         head = " ".join(filter(None, (
             ("STEAL " if (result.get("vinted_gap_off_retail_pct") or 0) >= 85 else "")
-            + f"COAT {result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
+            + f"COAT {'' if result.get('vinted_gap_retail_source') == 'store price' else '~'}"
+              f"{result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
             else str(result.get("deal_rating") or "DEAL").upper(),
             None if result.get("vinted_gap_coat") else result.get("vinted_brand"),
             f"${item_price:g}" if _finite_number(item_price) else None,

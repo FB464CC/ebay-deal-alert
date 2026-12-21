@@ -87,7 +87,7 @@ def test_house_coat_over_its_bar_can_still_be_a_gap_coat(tmp_path):
     send, _p, row = _coat(tmp_path, "Aquascutum wool overcoat navy 42R", 73, retail=500,
                           summary="Navy wool overcoat", brand="Aquascutum")
     send.assert_called_once()
-    assert row["vinted_gap_retail"] == 1100
+    assert row["vinted_gap_retail"] == 1100 and row["vinted_gap_retail_source"] == "rough"
 
 
 def test_alert_text_leads_with_percent_off_new():
@@ -104,8 +104,9 @@ def test_alert_text_leads_with_percent_off_new():
         post.return_value.status_code = 200
         engine.send_alert(result)
     title, body = mirror.call_args.args[:2]
-    assert title.startswith("COAT 82% OFF NEW $60")
-    assert "82% off new" in body and "~$73 all-in vs ~$400 new, ~$60 used" in body
+    assert title.startswith("COAT ~82% OFF NEW $60")
+    assert "~82% off new" in body
+    assert "~$73 all-in vs ~$400 new (AI guess), used ones sell ~$60 (AI guess)" in body
     assert "Marginal" not in body
     assert engine.alert_urgency(result)[0] == 4
     assert engine.alert_urgency({**result, "vinted_gap_off_retail_pct": 92})[0] == 5
@@ -136,3 +137,27 @@ def test_five_dollar_close_miss():
     lane = fast.VintedFastLane(searches=[COAT], state_path="s", seen_db_path="d", log_path="l", schedule=[])
     assert lane._strong_look_veto_reason(_strong_result(26.9)) is None
     assert lane._strong_look_veto_reason(_strong_result(31.0))
+
+
+def test_researched_new_price_replaces_the_ai_guess(tmp_path):
+    """12-21 store prices: the AI's number is ignored for a maker with a row."""
+    _s, _p, row = _coat(tmp_path / "a", "Brooks Brothers wool overcoat navy 42R", 65, retail=5000,
+                        summary="Navy wool overcoat", brand="Brooks Brothers")
+    assert row["vinted_gap_retail"] == 900 and row["vinted_gap_retail_source"] == "store price"
+    assert row["vinted_gap_used"] == 123
+    # Macy's sells London Fog coats at $120, so $60 used is no steal whatever the tag said.
+    send, _p, row = _coat(tmp_path / "b", "London Fog wool overcoat black 42R", 50, retail=900,
+                          brand="London Fog")
+    send.assert_not_called()
+    assert "under $300" in row["reason"]
+
+
+def test_maker_with_sold_data_only_shows_it_and_marks_new_as_a_guess(tmp_path):
+    send, _p, row = _coat(tmp_path, "Vintage Mens Nino Cerruti Wool Overcoat Black 42R", 38, retail=600)
+    send.assert_called_once()
+    assert row["vinted_gap_retail_source"] == "AI guess" and row["vinted_gap_used"] == 73
+
+
+def test_brooks_brothers_coat_in_loro_piana_cloth_keeps_the_cloth_row():
+    assert fast._lane_brand("Brooks Brothers wool overcoat 42R") == "brooks brothers"
+    assert fast._lane_brand("Brooks Brothers Loro Piana Storm Wool Overcoat 42R") == "loro piana cloth"
