@@ -5677,6 +5677,13 @@ class VintedFastLane:
             self._reserve_request()
             self.stats["requests"] += 1
             stats.update(fetch_vinted_closet(self.session, (item.get("user") or {}).get("id")))
+        else:
+            # 12-20: no closet read in 2 days of runs; say which condition stopped it.
+            logger.info(
+                "vinted-fast closet api: skipped session=%s member=%s reviews=%s closet=%s",
+                self.session is not None, stats.get("_http_status"),
+                "feedback_count" in stats, "closet" in stats,
+            )
         return stats
 
     def _reserve_request(self):
