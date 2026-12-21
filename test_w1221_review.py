@@ -86,3 +86,22 @@ def test_a_fast_ping_does_not_wait_for_telegram(tmp_path):
         mirror.join.assert_not_called()
         lane._ntfy("OFFER $9", "body", "4", "moneybag")
         mirror.join.assert_called_once()
+
+
+# --- review/4: doubt about size, year or fabric is not doubt about the brand ---
+
+@pytest.mark.parametrize("desc", [
+    "Not sure of size, designer shirt", "Not sure of the year, great brand", "not sure if it's real leather",
+    "Can't confirm it is genuine cashmere", "I don't know if the lining is real silk",
+    "Not sure about the size but the brand runs large",
+])
+def test_doubt_about_something_else_keeps_full_value(desc):
+    assert not fast._seller_unsure({"listing": {"title": "Zegna sweater", "description": desc}})
+
+
+@pytest.mark.parametrize("desc", [
+    "not sure if real or fake", "don't know if it's authentic", "not sure of the brand",
+    "can't verify that this is genuine", "I don't know if it is real, sold as is", "not sure if it's real Zegna",
+])
+def test_doubt_about_the_brand_still_halves(desc):
+    assert fast._seller_unsure({"listing": {"title": "Zegna sweater", "description": desc}})

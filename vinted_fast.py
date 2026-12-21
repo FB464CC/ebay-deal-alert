@@ -3807,11 +3807,14 @@ _LABEL_NOT_CUT = re.compile(r"\b(?:not|never|isn'?t|wasn'?t|hasn'?t)\s+(?:been\s
 
 # Same sweater: "pretty sure brand is ermenegildo zegna". A seller who doubts the
 # brand can't sell it as the brand, and neither could he.
-_DOUBT_BRAND = r"(?:real|authentic\w*|genuine|legit\w*|fake|replica|brand(?!\s+new)|designer)\b"
+_DOUBT_BRAND = (r"(?:(?:real|genuine|authentic)(?!\s+(?:leather|suede|cashmere|wool|silk|fur|horn|gold|silver|mother))"
+                r"|authenticity|legit\w*|fake|replica|brand(?!\s+new)|designer)\b")
+# Up to 30 characters of the same thought: "not sure of size, designer shirt" is about the size.
+_DOUBT_GAP = r"\b(?:(?!\bbut\b)[^.,;\n]){0,30}\b"
 _SELLER_UNSURE = re.compile(
     r"\b(?:pretty|fairly|almost)\s+sure\s+(?:the\s+)?brand\b|\bi\s+(?:think|believe)\s+(?:the\s+)?brand\s+is"
-    rf"|\b(?:(?:not|un)\s*sure|(?:don'?t|do\s+not)\s+know|no\s+idea)\s+(?:if|whether|of|about|it'?s)\b[^.\n]{{0,30}}\b{_DOUBT_BRAND}"
-    rf"|\b(?:can(?:no|')?t|cannot|unable\s+to|don'?t)\s+(?:verify|confirm|guarantee)\b[^.\n]{{0,30}}\b{_DOUBT_BRAND}"
+    rf"|\b(?:(?:not|un)\s*sure|(?:don'?t|do\s+not)\s+know|no\s+idea)\s+(?:if|whether|of|about|it'?s){_DOUBT_GAP}{_DOUBT_BRAND}"
+    rf"|\b(?:can(?:no|')?t|cannot|unable\s+to|don'?t)\s+(?:verify|confirm|guarantee){_DOUBT_GAP}{_DOUBT_BRAND}"
     r"|\b(?:can(?:no|')?t|cannot|unable\s+to|don'?t)\s+(?:authenticate|vouch)"
     r"|\bauthenticity\s+(?:unknown|not\s+(?:guaranteed|verified|confirmed))"
     r"|\b(?:sold|selling)\s+as[\s-]+is\s+(?:for|re|regarding)\s+authenticity|\bunbranded\b"
