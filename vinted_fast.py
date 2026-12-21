@@ -2135,6 +2135,15 @@ def _account_age_days(user_id, newest_id, rows_seen):
         return None
 
 
+def _fresh_account_note(user_id, newest_id, rows_seen):
+    """Audit 12-21: under $50 a days-old account is let through, but the ping never said
+    so (charlesgarret, $46 Loro Piana, banned three days later). A note, never a block."""
+    age_days = _account_age_days(user_id, newest_id, rows_seen)
+    if age_days is None or age_days > VINTED_FRESH_ACCOUNT_DAYS:
+        return ""
+    return f"account only ~{max(age_days, 0):.0f} days old"
+
+
 def _fresh_account_reason(stats, user_id, newest_id, rows_seen, price, category):
     age_days = _account_age_days(user_id, newest_id, rows_seen)
     if age_days is None or "feedback_count" not in stats:
@@ -5274,10 +5283,14 @@ class VintedFastLane:
         details = " · ".join(
             str(part) for part in (listing.get("size"), listing.get("condition")) if part
         )
+        fresh = _fresh_account_note(
+            result.get("vinted_user_id"), self._newest_user_id, self._user_rows_seen
+        )
         # Shipping cost already carries the buyer fee; the owner's all-in adds 8% tax.
         all_in = (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)
         message = (
             f"~${all_in:.0f} all-in · {details}\n{title}\nNot checked yet: seller, photos."
+            + (f"\nNEW SELLER: {fresh}." if fresh else "")
             + ("\nCheck photos: crown under the back collar, no club logo."
                if pm_top else "")
             # Owner 11-20: French cuffs / suit waist notes reach the FAST ping too.
@@ -6741,6 +6754,11 @@ class VintedFastLane:
                 result["vinted_seller_note"] = _stale_new_seller_note(
                     stats, getattr(self, "_listed_age_m", {}).get(item_id)
                 ) or _flat_price_closet_note(stats) or result["vinted_seller_note"]
+                fresh = _fresh_account_note(
+                    (item.get("user") or {}).get("id"), self._newest_user_id, self._user_rows_seen
+                )
+                if fresh:
+                    result["vinted_seller_note"] += f", {fresh}"
             seller_reason = _seller_trust_reason(
                 stats, strict=strict
             )

@@ -11122,6 +11122,7 @@ def send_alert(result, *, feedback_item_id=None):
             else None,
             # The seller flag sat 6 lines down the body, past the iOS cut.
             "SCAM RISK" if str(result.get("vinted_seller_note") or "").startswith("SCAM")
+            else "NEW ACCOUNT" if "account only ~" in str(result.get("vinted_seller_note") or "")
             else "NEW SELLER" if str(result.get("vinted_seller_note") or "").startswith("new")
             else "LOW-RATED" if str(result.get("vinted_seller_note") or "").startswith("LOW")
             else None,
