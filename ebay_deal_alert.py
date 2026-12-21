@@ -8847,10 +8847,18 @@ def _telegram_send(text, url=None, image_url=None, silent=False):
     try:
         # Words first: the photo made the buzz wait a median 1.3 s.
         for attempt in range(2):
-            resp = requests.post(f"{api}/sendMessage", timeout=10, data={
-                "chat_id": TELEGRAM_CHAT_ID, "text": text[:4096],
-                "link_preview_options": json.dumps({"is_disabled": True}), **extra,
-            })
+            try:
+                resp = requests.post(f"{api}/sendMessage", timeout=10, data={
+                    "chat_id": TELEGRAM_CHAT_ID, "text": text[:4096],
+                    "link_preview_options": json.dumps({"is_disabled": True}), **extra,
+                })
+            except requests.exceptions.ConnectionError:
+                # 12-21 13:18: the day's only steal lost its Telegram copy to one of
+                # these. Not a read timeout: that message may have gone out.
+                if attempt:
+                    raise
+                time.sleep(1)
+                continue
             if resp.ok or attempt:
                 break
             time.sleep(1)

@@ -5659,6 +5659,9 @@ class VintedFastLane:
                     time.sleep(1)
         # Sweep 12-02: False = nothing went to the phone, so callers must not log
         # it as sent; a Telegram copy counts (a resend would duplicate it).
+        if hasattr(mirrored, "join"):  # the thread is truthy even when its send failed
+            mirrored.join(timeout=25)
+            return mirrored.sent == [True]
         return bool(mirrored)
 
     def _poll_feedback(self, state):
@@ -6960,6 +6963,10 @@ class VintedFastLane:
             result["verdict"] = "DELIVERY_FAILED"
             result["reason"] = f"alert delivery failed after retries: {exc}"
             self._log_result(result, delivery_error=exc)
+            if self._retries[item_id] < 2:  # not seen: a later poll sends it, like offers and gifts
+                self._retries[item_id] += 1
+                self._retry_due.add(item_id)
+                return
             engine.mark_seen(conn, item_id, fingerprint, total_price)
             return
         engine.mark_seen(conn, item_id, fingerprint, total_price)
