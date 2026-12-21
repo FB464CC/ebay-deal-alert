@@ -71,3 +71,18 @@ def test_a_failed_text_is_still_not_sent():
         thread = engine.telegram_mirror("STEAL x", "body")
         thread.join(5)
     assert thread.sent != [True]
+
+
+# --- review/3: a FAST ping never makes the feed loop wait for Telegram --------
+
+def test_a_fast_ping_does_not_wait_for_telegram(tmp_path):
+    lane = fast.VintedFastLane(searches=[COAT], state_path=tmp_path / "s", seen_db_path=tmp_path / "d",
+                               log_path=tmp_path / "l", schedule=[])
+    mirror = mock.Mock(sent=[])
+    with mock.patch.object(engine, "NTFY_TOPIC", "topic-zz9"), mock.patch.object(fast.time, "sleep"), \
+            mock.patch.object(engine, "telegram_mirror", return_value=mirror), \
+            mock.patch.object(engine.requests, "post", side_effect=engine.requests.exceptions.HTTPError("429")):
+        lane._ntfy("FAST $9", "body", "5", "zap")
+        mirror.join.assert_not_called()
+        lane._ntfy("OFFER $9", "body", "4", "moneybag")
+        mirror.join.assert_called_once()

@@ -5726,7 +5726,8 @@ class VintedFastLane:
                     time.sleep(1)
         # Sweep 12-02: False = nothing went to the phone, so callers must not log
         # it as sent; a Telegram copy counts (a resend would duplicate it).
-        if hasattr(mirrored, "join"):  # the thread is truthy even when its send failed
+        # FAST goes out on the feed loop and nobody reads its answer: don't hold the feeds.
+        if hasattr(mirrored, "join") and tags != "zap":  # the thread is truthy even when its send failed
             mirrored.join(timeout=25)
             return mirrored.sent == [True]
         return bool(mirrored)
