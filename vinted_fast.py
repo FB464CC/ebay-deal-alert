@@ -3847,6 +3847,19 @@ def _halve_for_cut_label(result):
         result["deal_rating"], result["discount_pct"] = rating, discount
 
 
+def _title_flags(result):
+    """The buy ping's title warnings (engine.send_alert), for offer and message pings."""
+    note = str(result.get("vinted_seller_note") or "")
+    return " ".join(filter(None, (
+        "LABEL CUT OUT" if _label_cut(result)
+        else "SELLER UNSURE OF BRAND" if _seller_unsure(result)
+        else "NO LABEL SHOWN" if result.get("vinted_strong_brand_label_visible_and_consistent") is False
+        else None,
+        "SCAM RISK" if note.startswith("SCAM") else "NEW SELLER" if note.startswith("new")
+        else "LOW-RATED" if note.startswith("LOW") else None,
+    )))
+
+
 def _owner_notes(result):
     """Owner 11-20: things that used to block and now ride along as notes."""
     listing = result.get("listing") or {}
@@ -5146,9 +5159,7 @@ class VintedFastLane:
         delivered = self._ntfy(
             f"{kind.upper()} {brand} {ask} (list ${result['item_price']:g})"
             + (f" {size}" if size else "")
-            + (" LABEL CUT OUT" if result.get("vinted_label_cut")
-               else " SELLER UNSURE OF BRAND" if result.get("vinted_seller_unsure") else "")
-            + f": {title[:40]}",
+            + (f" {_title_flags(result)}" if _title_flags(result) else "") + f": {title[:40]}",
             f"{how}\n~${view['price']:.0f} all-in "
             f"(ship ${_listing_shipping(listing):.2f}), resale "
             f"~${view['vinted_conservative_resale_value']:.0f}. {title}\n"
@@ -5939,7 +5950,11 @@ class VintedFastLane:
             value = engine._sane_ai_price(result.get(key))
             if value:
                 parts.append(f"{label} ~${value:.0f}")
-        return " · ".join(parts) or "no price estimate available"
+        text = " · ".join(parts) or "no price estimate available"
+        # Audit 12-21: the FAST ping says "Not checked yet: seller", so its follow-up answers.
+        if result.get("vinted_seller_note"):
+            text += f"\nseller {result['vinted_seller_note']}"
+        return text
 
     def _brand_catalog_request(self, feed):
         """One request covering every brand id in the feed."""
