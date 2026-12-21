@@ -4275,6 +4275,7 @@ class VintedFastLane:
         self._row_price = {}  # raw id -> price at first sight or last acted-on cut; kept across runs
         self._row_touched = set()
         self._brand_misses = 0
+        self._blocked_seconds = 0
         self._last_brand_web = False
         self._alert_watch = {}
         self._last_feedback_poll = None
@@ -5530,6 +5531,10 @@ class VintedFastLane:
         if total >= 20 and ok < total / 2:
             worst = max((s for s in statuses if not s.startswith("2")), key=statuses.get)
             problems.append(f"only {ok} of {total} Vinted requests worked (mostly {worst})")
+        if self._blocked_seconds > self.run_seconds / 2:
+            # 12-09: 290 of 340 min blind, yet most of the few requests were 200s.
+            problems.append(f"blocked by Vinted for {self._blocked_seconds / 60:.0f} "
+                            f"of {self.run_seconds / 60:.0f} minutes")
         if not self._fresh_reads:
             problems.append("Vinted refused or changed the fast search, so the slower one was used")
         if ai_unavailable >= 3:
@@ -5912,7 +5917,7 @@ class VintedFastLane:
             self._reserve_request()
             self.session = marketplaces._get_vinted_session()
         if self.session is None:
-            return 0, None
+            return self._bootstrap_refused(), None
         params = [("brand_ids[]", brand_id) for brand_id in feed["brand_ids"]]
         # Men's catalog only (live check 11-03: drops ~18% of rows, all women's,
         # kids' or homeware, before they cost an item-page request).
@@ -6126,6 +6131,18 @@ class VintedFastLane:
         self._read_turn[feed.get("id")] += 1
         return round(feed["max_price"] + (turn % 99 + 1) / 100, 2) if self._fresh_reads else feed["max_price"]
 
+    def _bootstrap_refused(self):
+        """403/429 when the homepage refused the session, so run() backs off.
+
+        12-09 run 48236444110: this came back as 0, which run() reads as "try
+        again", so a blocked runner asked for the homepage 2,855 times in 48
+        min, one a second, with "requests=0 backoffs=0" in the log."""
+        status = marketplaces._take_vinted_bootstrap_status()
+        if status not in {403, 429}:
+            return 0
+        self.statuses[str(status)] += 1
+        return status
+
     def _catalog_request(self, search):
         if self.session is None:
             # The bootstrap is a Vinted request too: a failed one must not
@@ -6133,7 +6150,7 @@ class VintedFastLane:
             self._reserve_request()
             self.session = marketplaces._get_vinted_session()
         if self.session is None:
-            return 0, None
+            return self._bootstrap_refused(), None
         positive_query = marketplaces.split_query_exclusions(
             search.get("query", "")
         )[0]
@@ -6232,6 +6249,7 @@ class VintedFastLane:
             VINTED_FAST_BACKOFF_MAX_SECONDS,
         )
         self.stats["backoffs"] += 1
+        self._blocked_seconds += delay
         logger.warning(
             "vinted-fast HTTP block; backing off %ss (streak %s)",
             delay,

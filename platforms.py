@@ -1913,6 +1913,7 @@ def _get_vinted_session():
             return None
         if not 200 <= resp.status < 300:
             logger.warning("vinted session bootstrap failed with HTTP %s", resp.status)
+            _vinted_thread_state.bootstrap_status = resp.status
             _discard_vinted_session(session)
             return None
         cookie_names = set(getattr(resp, "cookies", {}) or {})
@@ -1936,6 +1937,13 @@ def _get_vinted_session():
             "Authorization": f"Bearer {resp.cookies.get('access_token_web')}",
         }
         return session
+
+
+def _take_vinted_bootstrap_status():
+    """HTTP status that refused this thread's last session bootstrap, once; else 0."""
+    status = getattr(_vinted_thread_state, "bootstrap_status", 0)
+    _vinted_thread_state.bootstrap_status = 0
+    return status
 
 
 def _vinted_catalog_headers():
