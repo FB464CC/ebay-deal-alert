@@ -3870,6 +3870,28 @@ def _owner_notes(result):
     return notes
 
 
+def _resale_basis(result):
+    """Where the resale number in the ping came from. Audit 12-21: any piece with a table
+    row said "sold-price table", even when the number was the mean of two AI guesses."""
+    looks = [v for v in (
+        engine._sane_ai_price(result.get(key))
+        for key in ("estimated_resale_value", "vinted_strong_estimated_resale_value")
+    ) if v]
+    split = (
+        f" (its two looks disagree: ${max(looks):g} and ${min(looks):g})"
+        if len(looks) == 2 and max(looks) >= 2 * min(looks) else ""
+    )
+    if not result.get("vinted_price_table"):
+        return "resale: AI estimate only" + split
+    shown = engine._sane_ai_price(result.get("vinted_conservative_resale_value"))
+    row = _price_table_row(result, str(result.get("vinted_ai_summary") or ""))
+    if shown is None or row is None or shown >= row[0] or (
+        result.get("vinted_label_cut") or result.get("vinted_seller_unsure")
+    ):
+        return "resale: sold-price table"
+    return f"resale: AI estimate, under the ${row[0]:g} in the sold-price table" + split
+
+
 def _alert_details(result):
     """Owner 11-17: what a 10-second buy decision still lacked."""
     listing = result.get("listing") or {}
@@ -3882,8 +3904,7 @@ def _alert_details(result):
             result.get("peter_millar_back_crown_visible"), "back crown: not shown")
         if re.search(r"peter\s*millar", str(listing.get("title") or ""), re.I)
         and engine.PETER_MILLAR_TOP_SIGNALS.search(str(listing.get("title") or "").lower()) else None,
-        "resale: sold-price table" if result.get("vinted_price_table")
-        else "resale: AI estimate only",
+        _resale_basis(result),
     )))
 
 
