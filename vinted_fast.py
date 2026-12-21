@@ -962,6 +962,8 @@ def _offer_view(result, fraction=VINTED_OFFER_FRACTION):
         "price": landed,
         "vinted_expected_paid": landed,
         "vinted_offer_view": True,
+        # At an offer price a coat is judged on its maker's sold row, like any other piece.
+        "vinted_gap_coat": False,
         "deal_rating": rating,
         "discount_pct": discount,
     }
@@ -5038,6 +5040,8 @@ class VintedFastLane:
         at half of list by message, but not at list."""
         if category not in VINTED_APPAREL_CATEGORIES:
             return False
+        if result.get("vinted_gap_coat") and _price_table_row(result) is None:
+            return False  # no sold price to judge an offer against
         # Owner 11-26: Crown Crafted near-misses get an offer alert too ("I would
         # have offered him like $9 and then met him in the middle at like 12").
         crown = _is_crown_crafted(result)
@@ -5083,6 +5087,7 @@ class VintedFastLane:
                     dict,
                 ):
                     return False
+                _halve_for_cut_label(result)  # on the result, so the near-bar check sees it too
                 view = _offer_view(result, fraction)
             if result.get("vinted_strong_checked") is True and not self._strong_look_veto_reason(view):
                 if not _offer_near_bar(result):
@@ -5140,7 +5145,10 @@ class VintedFastLane:
             how += f". Take a counter up to ${ceiling}"
         delivered = self._ntfy(
             f"{kind.upper()} {brand} {ask} (list ${result['item_price']:g})"
-            + (f" {size}" if size else "") + f": {title[:40]}",
+            + (f" {size}" if size else "")
+            + (" LABEL CUT OUT" if result.get("vinted_label_cut")
+               else " SELLER UNSURE OF BRAND" if result.get("vinted_seller_unsure") else "")
+            + f": {title[:40]}",
             f"{how}\n~${view['price']:.0f} all-in "
             f"(ship ${_listing_shipping(listing):.2f}), resale "
             f"~${view['vinted_conservative_resale_value']:.0f}. {title}\n"
