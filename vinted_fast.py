@@ -5183,7 +5183,7 @@ class VintedFastLane:
             "Not a steal at list. If they accept or counter, nothing is charged "
             "until you press Buy now."
             # The view, so "over your $175 max" is about the price asked, not list.
-            f"\n{_alert_details({**result, 'vinted_expected_paid': view['vinted_expected_paid']})}"
+            f"\n{_alert_details({**result, 'vinted_expected_paid': view['price']})}"
             + (f"\n{_ship_note(listing)}" if _ship_note(listing) else ""),
             # Audit 11-23: 74 offer/message pushes in 30 days, 0 feedback taps,
             # so offers stop buzzing; Telegram still gets them, silently.
