@@ -43,7 +43,7 @@ def test_offer_alerts_do_not_buzz_but_still_reach_telegram_silently(tmp_path):
     # Owner 12-03 (sweep recs #1/#2): Great Deal at list, under 1.25x the line.
     for price, resale, title, category, head, priority, silent in (
         (115, 260, "Canali wool jacket", "outerwear", "OFFER", "2", True),
-        (20, 45, "Canali polo", "other", "MESSAGE", "3", False),
+        (24.8, 54, "Canali polo", "other", "MESSAGE", "3", False),
     ):
         (tmp_path / head).mkdir()
         row, ntfy, send = _run_offer(tmp_path / head, price, resale, title, category)

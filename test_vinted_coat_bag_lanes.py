@@ -110,10 +110,15 @@ def test_hugo_boss_topcoat_42r_at_60_is_not_a_steal(tmp_path):
     assert _route(TOPCOAT, item["title"], "topcoat", "Hugo Boss", 60) == "vinted-topcoat"
     resale = fast._price_table_row({"listing": {"title": item["title"]}, "search_id": "vinted-topcoat"})[0]
     assert 75 <= resale <= 95
-    send, photo, row = _run(tmp_path, item, TOPCOAT, ai_resale=250, tag="42R")
+    # Owner 12-21: not a resale steal, but ~90% off new, so it pings as a gap coat.
+    send, _photo, row = _run(tmp_path / "gap", item, TOPCOAT, ai_resale=250, tag="42R")
+    send.assert_called_once()
+    assert row.get("deal_rating") != "Steal" and row["vinted_gap_coat"] is True
+    # Past the gap price the row still rules it out before any AI spend.
+    item = _item("Hugo Boss wool topcoat 42R", 150, "Hugo Boss", size="42R")
+    send, photo, row = _run(tmp_path / "dear", item, TOPCOAT, ai_resale=250, tag="42R")
     send.assert_not_called()
-    photo.assert_not_called()  # the row already rules it out: no AI spend
-    assert row.get("deal_rating") != "Steal"
+    photo.assert_not_called()
 
 
 def test_48r_overcoat_rejected_for_size(tmp_path):
@@ -255,9 +260,11 @@ def test_other_makers_coat_in_mill_cloth_gets_the_cloth_row_not_the_house_row():
                   "Overcoat by Loro Piana for Neiman Marcus 42R",
                   "Neiman Marcus Loro Piana 100% Cashmere Overcoat Mens 42 L Black Double Breasted Long"):
         assert row(title) == fast.VINTED_PRICE_TABLE[("loro piana cloth", "overcoat")] == (170, 1500), title
-    # No Zegna-cloth data in values.md: no row, so no lane.
+    # No Zegna-cloth data in values.md: no row, so only a gap coat (owner 12-21).
     for title in ("Paul Smith Zegna cloth wool overcoat 42R", "Cappotto tessuto Zegna overcoat 52"):
-        assert "no resale row" in fast._lane_reason({"title": title, "size": None}, COAT), title
+        assert fast._lane_reason({"title": title, "size": None, "price": {"value": 50}}, COAT) is None, title
+        assert "no resale row" in fast._lane_reason(
+            {"title": title, "size": None, "price": {"value": 200}}, COAT), title
         assert row(title) is None, title
     for title in ("Loro Piana cashmere overcoat 52R", "Vintage Loro Piana camel overcoat 42L"):
         assert row(title) == (400, 5000), title

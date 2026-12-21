@@ -1456,7 +1456,7 @@ def test_pm_instant_needs_the_brand_in_the_sellers_own_title(tmp_path, monkeypat
 
 def test_canali_over_all_in_cap_does_not_alert_at_list(tmp_path, monkeypatch):
     listing, result = _apparel_listing_result(
-        "Canali men's sweater", 26, "knitwear", "canali", search_id="vinted-canali"
+        "Canali men's cashmere sweater", 30, "knitwear", "canali", search_id="vinted-canali"  # cap + $5 (12-21)
     )
     _lane_obj, _strong, send, row = _run_custom_pipeline(
         tmp_path, listing, result, _apparel_ai(300),
@@ -1980,15 +1980,15 @@ def test_near_miss_below_the_list_floor_gets_no_offer_or_message(tmp_path, monke
 
 
 def test_cheap_top_gets_a_message_alert_but_cheap_pants_do_not(tmp_path):
-    # Owner 11-10: polos list at $10-$20, under the $25 offer floor. A $20
-    # polo with $45 resale fails the 40% veto at list and at the $12 offer,
-    # and passes at a $10 message (~$17 all-in). Pants keep the $25 floor.
-    row, ntfy, _send = _run_offer(tmp_path, 20, 45, "Canali polo", "other")
+    # Owner 11-10: polos list at $10-$20, under the $25 offer floor. A $24.80
+    # polo with $54 resale fails at list even with the 12-21 $5 allowance and at the
+    # 80% offer, and passes at a $13 message. Pants keep the $25 floor.
+    row, ntfy, _send = _run_offer(tmp_path, 24.8, 54, "Canali polo", "other")
     assert row["verdict"] == "OFFER_ALERTED"
-    assert ntfy.call_args.args[0].startswith("MESSAGE Canali $10 (list $20)")
+    assert ntfy.call_args.args[0].startswith("MESSAGE Canali $13 (list $24.8)")
 
     (tmp_path / "p").mkdir()
-    row, ntfy, _send = _run_offer(tmp_path / "p", 20, 45, "Canali pants", "other")
+    row, ntfy, _send = _run_offer(tmp_path / "p", 24.8, 54, "Canali pants", "other")
     assert row["verdict"] != "OFFER_ALERTED"
     assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
 

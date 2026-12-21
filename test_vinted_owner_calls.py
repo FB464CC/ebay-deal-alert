@@ -53,9 +53,15 @@ def test_steal_bar_uses_mean_of_both_looks():
 
 def test_steal_bar_still_vetoes_over_forty_percent_of_mean():
     veto = fast.VintedFastLane._strong_look_veto_reason
-    assert veto(None, _veto_view(55, 35, 18.5)) == (
-        "expected paid $18.5 exceeds 40% of conservative $45 resale"
+    # Owner 12-21: up to $5 over the line passes, never past half of resale.
+    assert veto(None, _veto_view(55, 35, 18.5)) is None
+    assert veto(None, _veto_view(55, 35, 22.6)) == (
+        "expected paid $22.6 exceeds 40% of conservative $45 resale"
     )
+    assert "exceeds 40%" in veto(None, _veto_view(110, 90, 45.5))
+    assert "exceeds 40%" in veto(None, {**_veto_view(55, 35, 18.5), "vinted_offer_view": True})
+    assert "exceeds 40%" in veto(None, {**_veto_view(55, 35, 18.5), "vinted_brand_key": "peter millar",
+                                        "listing": {"title": "Peter Millar sweater L"}})
 
 
 # 2. Light damage is a note; real damage still blocks.
