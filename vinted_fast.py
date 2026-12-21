@@ -69,6 +69,9 @@ VINTED_BRAND_SLOTS_PER_TEXT = max(1, int(engine._CONFIG.get("VINTED_BRAND_SLOTS_
 # 12-07 note here, "the brand page lags a live text API", was wrong.)
 VINTED_TEXT_SLOTS_PER_BRAND = max(1, int(engine._CONFIG.get("VINTED_TEXT_SLOTS_PER_BRAND", 1)))
 VINTED_BRAND_FEED_TIMEOUT = 4
+# Sent for a feed with no max_price (coats, work bags) only so _fresh_cap can
+# change it: high enough to hide nothing. 12-21: those feeds got the stored copy.
+VINTED_NO_CAP_PRICE = 10000
 # Audit 11-17: every brand 429 (14 in 2.6 h, 60 s pause each) followed a
 # minute of 30-31 brand requests at exactly 2.0 s; 27-29 never drew one.
 # 2.1 s keeps any 60 s window at <= 29 (a rate cut, not a raise).
@@ -6147,6 +6150,8 @@ class VintedFastLane:
                 "attribute_ids[catalog]": search.get("catalog", 5),  # 5 = men's
                 "per_page": 96,
             })
+        if search.get("max_price") is None and self._fresh_reads:
+            search = {**search, "max_price": VINTED_NO_CAP_PRICE}
         if search.get("max_price") is not None:
             params["price_to"] = self._fresh_cap(search)
             params["currency"] = "USD"
