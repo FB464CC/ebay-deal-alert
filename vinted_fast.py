@@ -1992,12 +1992,12 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if _VINTED_POLO.search(title) and _VINTED_XL.search(sized):
         return "XL polo (owner wears M/L polos)"
-    if brand_key == "hickey freeman":
+    if brand_key == "hickey freeman" and not _LANE_COAT_WORD.search(title):  # coats: 12-21
         hickey = _hickey_suit_reason(listing)
         if hickey:
             return hickey
     lone = [m.group(0) for m in _VINTED_LONE_TAILORING.finditer(title)]
-    if _VINTED_SUIT.search(title) or _LANE_COAT_WORD.search(title):
+    if _VINTED_SUIT.search(title) or _LANE_COAT_WORD.search(title) or _house_coat_title(title):
         # 11-12: "double breasted suit" is a suit; the photo check still
         # wants the pants in frame. 12-15: a double-breasted overcoat is a coat.
         lone = [w for w in lone if not re.search(r"breasted", w, re.IGNORECASE)]
@@ -2033,6 +2033,8 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, c
     summary = str(summary or "")
     if category not in VINTED_APPAREL_CATEGORIES:
         return None
+    if coat_lane and _house_coat_title((listing or {}).get("title")) and not _COAT_SHAPE.search(summary):
+        return "titled only 'coat' and the photos do not show an overcoat"
     # Coordinator 12-15: an overcoat/topcoat title is never a lone blazer.
     # Off the coat lane, the photos must agree it is a top/overcoat (review 12-15).
     coat = coat_lane or (_LANE_COAT_WORD.search(str((listing or {}).get("title") or ""))
@@ -2896,7 +2898,7 @@ VINTED_PRICE_TABLE = {
     ("armani", "overcoat"): (232, 2500),  # n=106 median 273 (all Armani lines)
     ("hugo boss", "overcoat"): (81, 700),  # n=203 median 95
     ("samuelsohn", "overcoat"): (118, 2000),  # n=4 median 148, p75 168
-    ("ralph lauren", "overcoat"): (133, 700),  # Polo RL n=158 median 156
+    ("ralph lauren", "overcoat"): (133, 800),  # Polo RL n=158 median 156; 12-21 topcoats $598 and $998
     ("sid mashburn", "overcoat"): (167, 1100),  # n=40 median 197 ("coat" query)
     ("corneliani", "overcoat"): (160, 2400),  # n=31 median 188
     ("isaia", "overcoat"): (303, 4000),  # n=6 median 303, p75 475
@@ -2909,11 +2911,10 @@ VINTED_PRICE_TABLE = {
     ("aquascutum", "overcoat"): (106, 1100),  # n=92 median 125
     # 12-21 (coat-prices-sonnet.md): eBay used sold Sep 22-Dec 21, same 85% rule. New =
     # the maker's cheapest plain wool-type topcoat at list, read on its own store page
-    # 12-21. London Fog is the price Macy's sells it at ($395 list, 70% off).
+    # 12-21.
     ("brooks brothers", "overcoat"): (123, 900),  # n=200 median 145; $898 list
     ("theory", "overcoat"): (110, 745),  # n=35 median 130
     ("cordings", "overcoat"): (148, 746),  # n=5 median 157, p75 211
-    ("london fog", "overcoat"): (48, 120),  # n=202 median 57
     # Bags (leather only). Goyard has no row: coated canvas and the most faked.
     ("hermes", "bag"): (691, 8000),  # Depeches/briefcase n=26 median 813 (all n=53 $1500)
     ("bottega veneta", "bag"): (453, 3500),  # intrecciato n=57 median 533
@@ -2971,7 +2972,7 @@ _LANE_BRANDS = (
     ("paul stuart", r"paul\s*stuart"), ("aquascutum", r"aquascutum"),
     # Review 12-15: the row is Polo/RRL; plain "Ralph Lauren", Lauren and Chaps coats are not.
     ("ralph lauren", r"polo\s+ralph\s*lauren|\brrl\b"),
-    ("theory", r"\btheory\b"), ("cordings", r"\bcordings\b"), ("london fog", r"london\s*fog"),
+    ("theory", r"\btheory\b"), ("cordings", r"\bcordings\b"),
     ("swaine adeney brigg", r"swaine\s*adeney|adeney\s*brigg"),
     # Modern Coach is branded "Coach New York": the row needs "made in NY" or vintage.
     ("coach nyc", r"\bcoach\b(?=.*(?:made\s+in\s+(?:new\s*york|nyc)|\bvintage\b))"
@@ -3042,6 +3043,34 @@ _LANE_CLOTH = re.compile(
     r"|nahum|redaelli|made\s+(?:with|for|by))\b",
     re.IGNORECASE,
 )
+
+
+def _nice_coat(title):
+    """Owner 12-21, "super nice ones": a maker whose coat is $745+ new, or a named one."""
+    row = VINTED_PRICE_TABLE.get((_lane_brand(title), "overcoat"))
+    return row[1] >= VINTED_GAP_COAT_MIN_RETAIL if row else bool(_NICE_COAT.search(str(title or "")))
+
+
+def _house_coat_title(title):
+    """A top house's coat that is only called a "coat" in the title."""
+    title = str(title or "")
+    return bool(
+        re.search(r"\bcoat\b", title, re.IGNORECASE)
+        and not _LANE_COAT_WORD.search(title) and not _LANE_COAT_NOT.search(title)
+        and not _HOUSE_COAT_NOT.search(title)
+        and (_lane_brand(title), "overcoat") in VINTED_PRICE_TABLE and _nice_coat(title)
+    )
+
+
+def _letter_l_coat(listing):
+    """A nice coat listed only as "L" (what a 42 usually is); a number in the title wins."""
+    title = str(listing.get("title") or "")
+    return bool(
+        re.fullmatch(r"\s*l(?:arge)?\s*", str(listing.get("size") or ""), re.IGNORECASE)
+        and not re.search(r"\b(?:3[4-9]|4\d|5[0-8])\s?(?:r|l|s|reg|regular|long|short)?\b(?!\s?%)",
+                          title, re.IGNORECASE)
+        and _nice_coat(title)
+    )
 
 
 def _lane_brand(title):
@@ -3117,7 +3146,21 @@ VINTED_GAP_COAT_MAX = 95.0
 VINTED_GAP_COAT_MIN_OFF = 0.70
 VINTED_GAP_COAT_STRETCH_MAX = 130.0
 VINTED_GAP_COAT_STRETCH_OFF = 0.85  # also the line that is called a Steal
-VINTED_GAP_COAT_MIN_RETAIL = 300.0  # his example's floor: no fast-fashion coats
+# Owner 12-21, on the first version ($300 floor, any maker): "i want super nice ones".
+# So a top house, a top store's own label, or pure cashmere/camel hair; Theory's $745 is the floor.
+VINTED_GAP_COAT_MIN_RETAIL = 745.0
+_NICE_COAT = re.compile(
+    r"hickey\s*freeman|oxxford|norman\s*hilton|chester\s*barrie|gieves|barneys|bergdorf|neiman\s*marcus"
+    r"|saks\s*fifth|christian\s*dior|valentino|\betro\b|jil\s*sander|lardini|tagliatore|herm[eè]s"
+    r"|(?:100\s?%|pure)\s+(?:cashmere|camel)|camel[\s-]?hair|vicu[nñ]a", re.IGNORECASE)
+# "Brunello Cucinelli Double-Breasted Coat" (11-21, $142) died as a blazer. A top house's
+# plain "coat" goes to the coat lane, and the photos must then show an overcoat.
+_HOUSE_COAT_NOT = re.compile(
+    r"\b(?:field|chore|barn|trench|lab|swing|princess|leather|suede|shearling|fur|denim|jean|knit"
+    r"|ribbed|hooded|wom[ae]ns?|ladies|jackets?|shirts?)\b", re.IGNORECASE)
+_COAT_SHAPE = re.compile(
+    r"\b(?:over|top|pea|great)[\s-]?coat|\b(?:long|knee[\s-]length|full[\s-]length|car|crombie|polo"
+    r"|chesterfield|balmacaan|covert)\s+(?:\w+\s+){0,2}coat", re.IGNORECASE)
 _GAP_COAT_COLOR = re.compile(
     r"\b(?:navy|charcoal|black|camel|tan|gr[ae]y|dark\s+blue|midnight)\b", re.IGNORECASE)
 _GAP_COAT_OFF_COLOR = re.compile(
@@ -3136,16 +3179,11 @@ _GAP_COAT_WOOL_SHARE = re.compile(
 # makers whose new price nobody could source. Shown in the ping only, never a gate: the
 # new price there is still the AI's guess and the ping says so.
 _GAP_COAT_SOLD = (
-    (r"botany\s*500", 50, 28), (r"cerruti", 73, 31), (r"\bmaitland\b", 64, 16),
-    (r"\bfalcone\b", 63, 10), (r"christian\s*dior", 178, 60), (r"hickey\s*freeman", 119, 56),
-    (r"pierre\s*cardin", 100, 44), (r"lord\s*(?:&|and)\s*taylor", 92, 18),
-    (r"marshall\s*field", 84, 10), (r"\bl\.?\s?l\.?\s*bean", 56, 13), (r"lands['\u2019]?\s*end", 37, 14),
-    (r"silver\s*cloud", 46, 40), (r"bill\s*blass", 69, 25), (r"pronto\s*uomo", 45, 11),
-    (r"andrew\s*marc", 42, 12), (r"cardinal\s+of\s+canada", 74, 18),
+    (r"christian\s*dior", 178, 60), (r"hickey\s*freeman", 119, 56), (r"barneys", 149, 23),
 )
 
 
-_GAP_COAT_STORE_PRICED = frozenset({"brooks brothers", "theory", "cordings", "london fog"})
+_GAP_COAT_STORE_PRICED = frozenset({"brooks brothers", "theory", "cordings"})
 
 
 def _gap_coat_sold(title):
@@ -3242,12 +3280,16 @@ def _lane_reason(listing, search):
         size = str(listing.get("size") or "")
         # Owner: 42, 42R/L, EU 52, 52R/L/long. A letter size needs 42/52 in the
         # title; the size field wins when it names a number (Hickey rule).
-        if _LANE_SIZE_BAD.search(f"{size} {title}") or not _lane_size_ok(size if re.search(r"\d{2}", size) else title):
+        if _LANE_SIZE_BAD.search(f"{size} {title}") or not (
+            _lane_size_ok(size if re.search(r"\d{2}", size) else title) or _letter_l_coat(listing)
+        ):
             return f"overcoat lane: size {size or '?'} is not 42R/42L/EU 52 (owner 12-15)"
     brand = _lane_brand(title)
     if kind == "overcoat" and (brand, kind) not in VINTED_PRICE_TABLE:
-        # Owner 12-21: any maker, as a gap coat. The price check here saves the page
-        # request; the landed price is checked again once shipping is known.
+        if not _nice_coat(title):
+            return "gap coat: not a top maker or pure cashmere/camel (owner 12-21: super nice only)"
+        # The price check here saves the page request; the landed price is checked
+        # again once shipping is known.
         price = engine._sane_ai_price((listing.get("price") or {}).get("value"))
         if price is not None and price * (1 + engine.SALES_TAX_RATE) > VINTED_GAP_COAT_STRETCH_MAX:
             return (f"gap coat: ${price:g} list is over ${VINTED_GAP_COAT_STRETCH_MAX:g} all-in "
@@ -3631,6 +3673,9 @@ def _owner_notes(result):
     listing = result.get("listing") or {}
     title = str(listing.get("title") or "")
     notes = []
+    if (_lane_kind(result.get("search_id")) == "overcoat" and _letter_l_coat(listing)
+            and not re.search(r"\d", str(result.get("vinted_strong_size_on_tag") or ""))):
+        notes.append("listed only as L: ask if it is a 42")
     if _VINTED_FRENCH_CUFF.search(f"{title} {result.get('vinted_ai_summary') or ''}"):
         notes.append("French cuffs: needs cufflinks")
     if _VINTED_SUIT.search(title) and _pants_waist_fits(listing) is False:
@@ -4664,6 +4709,8 @@ class VintedFastLane:
                 _lane_kind(result.get("search_id")) == "overcoat"
             ):
                 return "photos show a lone blazer/suit jacket, full suits only"
+            if result.get("vinted_strong_lone_tailoring") is True and _house_coat_title(listing.get("title")):
+                return "titled only 'coat' and the photos show a blazer"
             if tag_size and _TAG_DROP.search(tag_size) and re.search(
                 r"\bjackets?\b", str(listing.get("title") or ""), re.IGNORECASE
             ):
@@ -4679,6 +4726,7 @@ class VintedFastLane:
         if (
             tag_size and re.search(r"\d", tag_size)
             and result.get("vinted_brand_key") == "hickey freeman"
+            and _lane_kind(result.get("search_id")) != "overcoat"
             and not _SUIT_42.search(tag_size)
         ):
             return f"tag size {tag_size}: Hickey Freeman suit is not a 42R/42L"
@@ -5760,7 +5808,8 @@ class VintedFastLane:
             # Coordinator 12-15: every briefcase/messenger title takes the bag lane, so
             # an Allen Edmonds bag dies as "no resale row", not as a shoe-size mismatch.
             if (
-                kind and set(_words(positive)) <= title_words
+                kind and (set(_words(positive)) <= title_words
+                          or kind == "overcoat" and _house_coat_title(title))
                 and (kind == "bag" or (_lane_brand(title), kind) in VINTED_PRICE_TABLE)
                 and not marketplaces.title_matches_exclusion(title, excluded)
             ):

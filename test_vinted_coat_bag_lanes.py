@@ -110,10 +110,10 @@ def test_hugo_boss_topcoat_42r_at_60_is_not_a_steal(tmp_path):
     assert _route(TOPCOAT, item["title"], "topcoat", "Hugo Boss", 60) == "vinted-topcoat"
     resale = fast._price_table_row({"listing": {"title": item["title"]}, "search_id": "vinted-topcoat"})[0]
     assert 75 <= resale <= 95
-    # Owner 12-21: not a resale steal, but ~90% off new, so it pings as a gap coat.
+    # Not a resale steal, and under the 12-21 "super nice ones" floor.
     send, _photo, row = _run(tmp_path / "gap", item, TOPCOAT, ai_resale=250, tag="42R")
-    send.assert_called_once()
-    assert row.get("deal_rating") != "Steal" and row["vinted_gap_coat"] is True
+    send.assert_not_called()
+    assert "under $745" in row["reason"]
     # Past the gap price the row still rules it out before any AI spend.
     item = _item("Hugo Boss wool topcoat 42R", 150, "Hugo Boss", size="42R")
     send, photo, row = _run(tmp_path / "dear", item, TOPCOAT, ai_resale=250, tag="42R")
@@ -122,7 +122,7 @@ def test_hugo_boss_topcoat_42r_at_60_is_not_a_steal(tmp_path):
 
 
 def test_48r_overcoat_rejected_for_size(tmp_path):
-    for size, title in (("48R", "Brioni wool overcoat 48R"), ("L", "Brioni wool overcoat"),
+    for size, title in (("48R", "Brioni wool overcoat 48R"), ("M", "Brioni wool overcoat"),
                         ("XL", "Kiton cashmere overcoat"), ("50", "Canali wool overcoat")):
         item = _item(title, 75, title.split()[0], size=size)
         send, photo, row = _run(tmp_path / size, item, COAT, ai_resale=600)
@@ -135,7 +135,8 @@ def test_letter_size_passes_only_with_42_or_52_in_the_title():
     for size, title, ok in (
         ("L", "Brioni wool overcoat 42R", True), ("XL", "Zegna cashmere overcoat EU 52", True),
         (None, "Kiton overcoat 52 long", True), ("42", "Kiton overcoat", True),
-        ("42S", "Kiton overcoat", False), ("L", "Kiton overcoat size L", False),
+        ("42S", "Kiton overcoat", False), ("L", "Kiton overcoat size L", True),  # owner 12-21
+        ("M", "Kiton overcoat", False),
     ):
         reason = fast._lane_reason({"title": title, "size": size}, COAT)
         assert (reason is None) is ok, (title, size, reason)
@@ -260,11 +261,9 @@ def test_other_makers_coat_in_mill_cloth_gets_the_cloth_row_not_the_house_row():
                   "Overcoat by Loro Piana for Neiman Marcus 42R",
                   "Neiman Marcus Loro Piana 100% Cashmere Overcoat Mens 42 L Black Double Breasted Long"):
         assert row(title) == fast.VINTED_PRICE_TABLE[("loro piana cloth", "overcoat")] == (170, 1500), title
-    # No Zegna-cloth data in values.md: no row, so only a gap coat (owner 12-21).
+    # No Zegna-cloth data in values.md: no row, and Paul Smith is not a top maker (12-21).
     for title in ("Paul Smith Zegna cloth wool overcoat 42R", "Cappotto tessuto Zegna overcoat 52"):
-        assert fast._lane_reason({"title": title, "size": None, "price": {"value": 50}}, COAT) is None, title
-        assert "no resale row" in fast._lane_reason(
-            {"title": title, "size": None, "price": {"value": 200}}, COAT), title
+        assert fast._lane_reason({"title": title, "size": None, "price": {"value": 50}}, COAT), title
         assert row(title) is None, title
     for title in ("Loro Piana cashmere overcoat 52R", "Vintage Loro Piana camel overcoat 42L"):
         assert row(title) == (400, 5000), title
@@ -353,7 +352,7 @@ def test_nits_button_down_poly_lining_percent_sizes_and_more_exclusions():
     ok = fast._lane_reason
     assert ok({"title": "Brioni cashmere overcoat button down collar 42R", "size": None}, COAT) is None
     assert ok({"title": "Burberry wool overcoat 42R 20% polyester", "size": None}, COAT) is None
-    assert ok({"title": "Zegna wool overcoat 52% wool", "size": "L"}, COAT)
+    assert ok({"title": "Zegna wool overcoat 52% wool", "size": None}, COAT)
     assert ok({"title": "Prada down overcoat 42R", "size": None}, COAT)
     m = fast.marketplaces
     for search, title in ((BRIEFCASE, "Gucci leather briefcase for her"),

@@ -10,12 +10,12 @@ from test_vinted_coat_bag_lanes import COAT, NEW_SELLER, _item, _run
 
 
 def _coat(tmp_path, title, price, *, retail, size="L", summary="Black wool overcoat, clean",
-          seller=None, tag="42R", strong=None, brand="Oakton Ltd."):
+          seller=None, tag="42R", strong=None, brand="Oakton Ltd.", confidence="low"):
     ai = {
         "damage_found": False, "weird_logo_found": False, "looks_good": True,
         "counterfeit_suspected": False, "counterfeit_reason": "", "summary": summary,
         "visible_brand_evidence": "", "estimated_retail_price": retail,
-        "estimated_resale_value": 60, "price_confidence": "low", "liquidity": "slow",
+        "estimated_resale_value": 60, "price_confidence": confidence, "liquidity": "slow",
     }
     kwargs = {"seller": seller} if seller else {}
     with mock.patch("test_vinted_coat_bag_lanes._ai", return_value=ai):
@@ -23,12 +23,53 @@ def _coat(tmp_path, title, price, *, retail, size="L", summary="Black wool overc
                     ai_resale=60, tag=tag, strong=strong, **kwargs)
 
 
-@pytest.mark.parametrize("title,price,retail", [
-    ("Vintage Oakton Ltd Mens 42R Gray 100% Wool Single Breasted Overcoat Topcoat", 60, 400),
-    ("Vintage Mens Nino Cerruti Cashmere Wool Blend Overcoat Black Size 42R", 38, 600),
-    ("Allegro Men's 100% Wool Overcoat Charcoal Black Size 42R Classic Topcoat", 70, 400),
+@pytest.mark.parametrize("title,price", [
+    ("Vintage Oakton Ltd Mens 42R Gray 100% Wool Single Breasted Overcoat Topcoat", 60),
+    ("London Fog Navy wool overcoat 42R", 15),
+    ("Bloomingdale's Men's Black Wool Cashmere Blend Overcoat Topcoat 42L", 60),
 ])
-def test_real_skipped_coats_now_alert(tmp_path, title, price, retail):
+def test_mid_range_makers_do_not_ping(tmp_path, title, price):
+    """Owner 12-21: "i want super nice ones"."""
+    send, photo, row = _coat(tmp_path, title, price, retail=2000)
+    send.assert_not_called()
+    photo.assert_not_called()
+    assert "super nice only" in row["reason"]
+
+
+@pytest.mark.parametrize("title,price,size,tag", [
+    # Real misses: 12-19 $89, 12-15 $45, 12-19 $50 (letter L), 11-21 $126.70 (plain "coat").
+    ("Eredi Pisano Loro Piana Zelander 100% Merino Wool Overcoat Navy Made in Italy", 89, "L", "52"),
+    ("Vintage Barneys New York Black Men's Overcoat", 45, "L", "L"),
+    ("Brooks Brothers Wool Overcoat", 50, "L", None),
+    ("Brunello Cucinelli Double-Breasted Coat Gray L - usps only", 126.7, "L", "52"),
+])
+def test_nice_coats_missed_for_size_or_title_now_alert(tmp_path, title, price, size, tag):
+    summary = "Navy wool double-breasted overcoat, knee length"
+    send, _photo, row = _coat(tmp_path, title, price, retail=900, size=size, tag=tag, summary=summary,
+                              confidence="high")
+    assert send.called, row["reason"]
+    assert any("ask if it is a 42" in n for n in fast._owner_notes(row | {"listing": {
+        "title": title, "size": size}})) is (tag != "52")
+
+
+def test_letter_l_never_overrides_a_number_and_a_plain_coat_must_look_like_one(tmp_path):
+    for title in ("Brooks Brothers 38L Tweed Overcoat", "Barneys New York overcoat 46R"):
+        assert "size L" in fast._lane_reason({"title": title, "size": "L"}, COAT)
+    assert "size XL" in fast._lane_reason({"title": "Barneys New York overcoat", "size": "XL"}, COAT)
+    send, _p, row = _coat(tmp_path / "a", "Canali wool coat 42R", 40, retail=900,
+                          summary="Navy wool blazer with three buttons", brand="Canali")
+    send.assert_not_called()
+    assert "do not show an overcoat" in row["reason"]
+    for title in ("Kiton field coat L", "Canali sport coat 42R", "Brioni leather coat L", "Gap wool coat 42R"):
+        assert not fast._house_coat_title(title), title
+
+
+@pytest.mark.parametrize("title,price,retail", [
+    ("Hickey Freeman Mens 42R Gray 100% Wool Single Breasted Overcoat Topcoat", 60, 1500),
+    ("Vintage 100% Cashmere Overcoat Black Size 42R", 38, 1200),
+    ("Toscano's camel hair overcoat men's 42L", 70, 900),
+])
+def test_top_makers_and_pure_cashmere_or_camel_alert(tmp_path, title, price, retail):
     send, _photo, row = _coat(tmp_path, title, price, retail=retail)
     send.assert_called_once()
     assert row["vinted_gap_coat"] is True and row["vinted_gap_off_retail_pct"] >= 70
@@ -36,18 +77,18 @@ def test_real_skipped_coats_now_alert(tmp_path, title, price, retail):
 
 def test_percent_off_new_beats_flat_price(tmp_path):
     """His example: $75 on a $900 coat outranks $70 on a $300 one."""
-    _s, _p, big = _coat(tmp_path / "a", "Wool overcoat navy 42R", 65, retail=900)
-    send, _p, small = _coat(tmp_path / "b", "Wool overcoat navy 42R", 80, retail=300)
+    _s, _p, big = _coat(tmp_path / "a", "Barneys New York wool overcoat navy 42R", 65, retail=1500)
+    send, _p, small = _coat(tmp_path / "b", "Barneys New York wool overcoat navy 42R", 80, retail=800)
     assert big["vinted_gap_off_retail_pct"] > 85
     send.assert_called_once()
     assert small["vinted_gap_off_retail_pct"] < big["vinted_gap_off_retail_pct"]
 
 
 def test_stretch_price_needs_a_far_bigger_share_off(tmp_path):
-    title = "Bloomingdale's Men's Black Wool Cashmere Blend Overcoat Topcoat 42L"
-    send, _p, _row = _coat(tmp_path / "a", title, 105, retail=900, tag="42L")
+    title = "Saks Fifth Avenue Men's Black Wool Cashmere Blend Overcoat Topcoat 42L"
+    send, _p, _row = _coat(tmp_path / "a", title, 105, retail=1500, tag="42L")
     send.assert_called_once()
-    send, _p, row = _coat(tmp_path / "b", title, 105, retail=500, tag="42L")
+    send, _p, row = _coat(tmp_path / "b", title, 105, retail=750, tag="42L")
     send.assert_not_called()
     assert "needs 85%" in row["reason"]
     send, photo, row = _coat(tmp_path / "c", title, 150, retail=2000, tag="42L")
@@ -64,22 +105,22 @@ def test_stretch_price_needs_a_far_bigger_share_off(tmp_path):
      {"vinted_strong_condition_grade": "poor", "vinted_strong_flaws_found": ["large hole"]}, "condition"),
 ])
 def test_gap_coat_rejects(tmp_path, title, summary, strong, why):
-    send, _p, row = _coat(tmp_path, title, 40, retail=600, summary=summary, strong=strong)
+    send, _p, row = _coat(tmp_path, f"Barneys New York {title}", 40, retail=1200, summary=summary, strong=strong)
     send.assert_not_called()
     assert why in row["reason"]
 
 
 def test_wool_shell_with_polyester_lining_and_plaid_lining_passes(tmp_path):
-    send, _p, _r = _coat(tmp_path, "Mens overcoat 42R charcoal, 80% wool shell, 100% polyester lining", 40,
-                         retail=600, summary="Charcoal wool coat with plaid lining")
+    send, _p, _r = _coat(tmp_path, "Barneys New York overcoat 42R charcoal, 80% wool shell, 100% polyester lining", 40,
+                         retail=1200, summary="Charcoal wool coat with plaid lining")
     send.assert_called_once()
 
 
 def test_cheap_brand_new_seller_wrong_size_and_wrong_tag_are_skipped(tmp_path):
-    assert "under $300" in _coat(tmp_path / "a", "Wool overcoat 42R black", 20, retail=150)[2]["reason"]
-    assert not _coat(tmp_path / "b", "Wool overcoat 42R black", 40, retail=600, seller=NEW_SELLER)[0].called
-    assert not _coat(tmp_path / "c", "Wool overcoat 46R black", 40, retail=600, tag="46R")[0].called
-    assert not _coat(tmp_path / "d", "Wool overcoat 42R black", 40, retail=600, tag="46R")[0].called
+    assert "under $745" in _coat(tmp_path / "a", "Barneys New York wool overcoat 42R black", 20, retail=600)[2]["reason"]
+    assert not _coat(tmp_path / "b", "Barneys New York wool overcoat 42R black", 40, retail=1200, seller=NEW_SELLER)[0].called
+    assert not _coat(tmp_path / "c", "Barneys New York wool overcoat 46R black", 40, retail=1200, tag="46R")[0].called
+    assert not _coat(tmp_path / "d", "Barneys New York wool overcoat 42R black", 40, retail=1200, tag="46R")[0].called
 
 
 def test_house_coat_over_its_bar_can_still_be_a_gap_coat(tmp_path):
@@ -145,17 +186,12 @@ def test_researched_new_price_replaces_the_ai_guess(tmp_path):
                         summary="Navy wool overcoat", brand="Brooks Brothers")
     assert row["vinted_gap_retail"] == 900 and row["vinted_gap_retail_source"] == "store price"
     assert row["vinted_gap_used"] == 123
-    # Macy's sells London Fog coats at $120, so $60 used is no steal whatever the tag said.
-    send, _p, row = _coat(tmp_path / "b", "London Fog wool overcoat black 42R", 50, retail=900,
-                          brand="London Fog")
-    send.assert_not_called()
-    assert "under $300" in row["reason"]
 
 
 def test_maker_with_sold_data_only_shows_it_and_marks_new_as_a_guess(tmp_path):
-    send, _p, row = _coat(tmp_path, "Vintage Mens Nino Cerruti Wool Overcoat Black 42R", 38, retail=600)
+    send, _p, row = _coat(tmp_path, "Hickey Freeman Wool Overcoat Black 42R", 60, retail=1500)
     send.assert_called_once()
-    assert row["vinted_gap_retail_source"] == "AI guess" and row["vinted_gap_used"] == 73
+    assert row["vinted_gap_retail_source"] == "AI guess" and row["vinted_gap_used"] == 119
 
 
 def test_brooks_brothers_coat_in_loro_piana_cloth_keeps_the_cloth_row():
