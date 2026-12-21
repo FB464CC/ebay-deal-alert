@@ -2773,6 +2773,10 @@ _CRAIGSLIST_CITY_STATES = {
 }
 
 
+_CRAIGSLIST_CAR_QUERY = re.compile(
+    r"radar|dash\s*cam|\b(?:uniden|escort|viofo|70mai)\b", re.IGNORECASE)
+
+
 def _fetch_craigslist_json(
     platform,
     query,
@@ -2802,7 +2806,8 @@ def _fetch_craigslist_json(
             "lang": "en",
             # Live comparison: sga returned golf/sporting-goods rows while
             # sss admitted unrelated box trucks for the same query.
-            "searchPath": "sga",
+            # Car gear (12-02) sits in electronics/auto parts, which sga leaves out.
+            "searchPath": "sss" if _CRAIGSLIST_CAR_QUERY.search(query) else "sga",
             "query": query,
             "lat": f"{LOCAL_SEARCH_LAT:g}",
             "lon": f"{LOCAL_SEARCH_LON:g}",

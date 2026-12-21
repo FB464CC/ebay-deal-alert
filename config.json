@@ -4540,6 +4540,7 @@
         "craigslist"
       ],
       "id": "car-uniden-r3",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4553,6 +4554,7 @@
         "craigslist"
       ],
       "id": "car-uniden-r7",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4566,6 +4568,7 @@
         "craigslist"
       ],
       "id": "car-escort-max360c-mkii",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4579,6 +4582,7 @@
         "craigslist"
       ],
       "id": "car-escort-max2",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4592,6 +4596,7 @@
         "craigslist"
       ],
       "id": "car-escort-redline",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4605,6 +4610,7 @@
         "craigslist"
       ],
       "id": "car-viofo-a119-mini-2",
+      "category_id": "174121",
       "category": "car-electronics"
     },
     {
@@ -4618,6 +4624,7 @@
         "craigslist"
       ],
       "id": "car-viofo-a229-plus",
+      "category_id": "174121",
       "category": "car-electronics"
     },
     {
@@ -4631,6 +4638,7 @@
         "craigslist"
       ],
       "id": "car-70mai-a500s",
+      "category_id": "174121",
       "category": "car-electronics"
     },
     {
@@ -4644,6 +4652,7 @@
         "craigslist"
       ],
       "id": "car-garmin-dash-cam",
+      "category_id": "174121",
       "category": "car-electronics"
     },
     {
@@ -4657,6 +4666,7 @@
         "craigslist"
       ],
       "id": "car-radar-detector",
+      "category_id": "14935",
       "category": "car-electronics"
     },
     {
@@ -4670,6 +4680,7 @@
         "craigslist"
       ],
       "id": "car-dash-cam",
+      "category_id": "174121",
       "category": "car-electronics"
     }
   ],
