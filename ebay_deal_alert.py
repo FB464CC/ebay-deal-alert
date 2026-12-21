@@ -10793,6 +10793,18 @@ def send_alert(result, *, feedback_item_id=None):
                 f"Buy now at list, ~${_money_without_noise(expected_paid)} all-in. "
                 "An offer risks losing it."
             )
+    # Audit 12-21: the bar judges the mean of the two looks, but the title and the
+    # last lines still showed the first look's rating and resale ("STEAL" at 60%).
+    shown_rating = result.get("deal_rating")
+    shown_pct = result.get("discount_pct")
+    shown_resale = result.get("estimated_resale_value")
+    if result.get("vinted_strict_apparel") and not result.get("vinted_gap_coat"):
+        mean_rating, mean_pct = compute_deal_rating(
+            result.get("vinted_expected_paid") or price, result.get("vinted_conservative_resale_value")
+        )
+        if mean_rating is not None:
+            shown_rating, shown_pct = mean_rating, mean_pct
+            shown_resale = result["vinted_conservative_resale_value"]
     if result.get("vinted_strict_apparel"):
         vinted_brand = result.get("vinted_brand") or "Unknown brand"
         vinted_item = result.get("vinted_alert_item") or title or "item"
@@ -10817,7 +10829,7 @@ def send_alert(result, *, feedback_item_id=None):
             )
         else:
             message = (
-                f"STEAL: {vinted_brand} {vinted_item} - "
+                f"{str(shown_rating or 'DEAL').upper()}: {vinted_brand} {vinted_item} - "
                 f"~${_money_without_noise(vinted_expected)} all-in vs "
                 f"~${_money_without_noise(vinted_resale)} resale "
                 f"({vinted_pct}% off)"
@@ -10952,15 +10964,15 @@ def send_alert(result, *, feedback_item_id=None):
             "(absolute ceiling, not the steal test)"
         )
 
-    deal_rating = result.get("deal_rating")
+    deal_rating = shown_rating
     if deal_rating and not is_golf and not result.get("vinted_gap_coat"):
         message += f"\n{deal_rating}"
-        discount_pct = result.get("discount_pct")
+        discount_pct = shown_pct
         if discount_pct is not None:
             message += f" ({discount_pct}% under resale)"
 
     retail_str = _format_estimated_usd(result.get("estimated_retail_price"))
-    resale_str = _format_estimated_usd(result.get("estimated_resale_value"))
+    resale_str = _format_estimated_usd(shown_resale)
     is_watch = _is_watch_result(result)
     if is_watch:
         # Put watch trust warnings immediately after the rating. ntfy can
@@ -11099,7 +11111,7 @@ def send_alert(result, *, feedback_item_id=None):
             ("STEAL " if result.get("vinted_gap_steal") and not result.get("vinted_over_owner_max") else "")
             + f"COAT {'' if result.get('vinted_gap_retail_source') == 'store price' else '~'}"
               f"{result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
-            else str(result.get("deal_rating") or "DEAL").upper(),
+            else str(shown_rating or "DEAL").upper(),
             None if result.get("vinted_gap_coat") else result.get("vinted_brand"),
             f"${item_price:g}" if _finite_number(item_price) else None,
             listing.get("size"),
