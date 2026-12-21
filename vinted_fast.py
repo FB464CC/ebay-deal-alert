@@ -2003,7 +2003,8 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if _VINTED_POLO.search(title) and _VINTED_XL.search(sized):
         return "XL polo (owner wears M/L polos)"
-    if brand_key == "hickey freeman" and not _LANE_COAT_WORD.search(title):  # coats: 12-21
+    if (brand_key == "hickey freeman" and not _LANE_COAT_WORD.search(title)  # coats: 12-21
+            and not _house_coat_title(title)):
         hickey = _hickey_suit_reason(listing)
         if hickey:
             return hickey
@@ -2704,6 +2705,7 @@ def _log_unrouted(item, source):
     # 12-08: rows with the house only in the description left no trace at all.
     if not _UNROUTED_HOUSES.search(title) and source not in {
         "cucinelli", "loro piana", "kiton", "brioni", "zegna", "purple label",
+        "overcoat",  # W1221: hundreds of rows a run were dropped without a trace
     }:
         return
     logger.info(
@@ -3070,7 +3072,7 @@ def _house_coat_title(title):
         re.search(r"\bcoat\b", title, re.IGNORECASE)
         and not _LANE_COAT_WORD.search(title) and not _LANE_COAT_NOT.search(title)
         and not _HOUSE_COAT_NOT.search(title)
-        and (_lane_brand(title), "overcoat") in VINTED_PRICE_TABLE and _nice_coat(title)
+        and _nice_coat(title)
     )
 
 
@@ -5988,7 +5990,8 @@ class VintedFastLane:
             if (
                 kind and (set(_words(positive)) <= title_words
                           or kind == "overcoat" and _house_coat_title(title))
-                and (kind == "bag" or (_lane_brand(title), kind) in VINTED_PRICE_TABLE)
+                # W1221: a named top maker with no sold row (Hickey Freeman, Barneys) counts too.
+                and (kind == "bag" or (_lane_brand(title), kind) in VINTED_PRICE_TABLE or _nice_coat(title))
                 and not marketplaces.title_matches_exclusion(title, excluded)
             ):
                 return search
