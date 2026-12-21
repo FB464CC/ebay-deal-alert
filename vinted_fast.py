@@ -3745,6 +3745,45 @@ def _light_damage_only(text):
     )
 
 
+# Owner 12-21, a $9 Zegna sweater whose seller wrote "tag cut out": "theres no zegna tag.
+# it probably is zegna but that matters". Only the care tag named the house, and the photo
+# check took that for the label. "Tags removed" is the shop's hangtag, not this.
+VINTED_LABEL_CUT_VALUE = 0.5
+_LABEL_CUT = re.compile(
+    r"\b(?<!size )(?<!care )(?<!price )(?:tag|label)\s+(?:(?:is|was|has|been|got|partially|partly)\s+){0,3}(?:cut|ripped|torn|taken)\s+out\b"
+    r"|\b(?:(?:brand|neck|designer|maker'?s?|logo)\s+(?:tag|label)|(?<!size )(?<!care )(?<!price )label)\s+"
+    r"(?:(?:is|was|has|been|got|partially|partly)\s+){0,3}(?:cut|removed|ripped|torn)\b"
+    r"|\b(?:cut|ripped|tore|torn|took|taken)\s+(?:out\s+)?(?:the\s+)?(?:brand\s+|neck\s+)?(?:tag|label)\s+out\b"
+    r"|\b(?:cut|ripped|tore|torn|took)\s+out\s+(?:the\s+)?(?:brand\s+|neck\s+)?(?:tag|label)\b"
+    r"|\b(?:missing|removed|cut)\s+(?:the\s+)?(?:brand|neck|designer)\s+(?:tag|label)\b"
+    r"|\b(?:brand|neck|designer)\s+(?:tag|label)\s+(?:is\s+)?missing\b", re.IGNORECASE)
+_LABEL_NOT_CUT = re.compile(r"\b(?:not|never|isn'?t|wasn'?t|hasn'?t)\s+(?:been\s+)?(?:cut|removed|ripped|torn)", re.IGNORECASE)
+
+
+def _label_cut(result):
+    """The maker's label is gone: the seller says so, or the photos show it."""
+    if result.get("vinted_strong_label_cut") is True:
+        return True
+    listing = result.get("listing") or {}
+    text = _LABEL_NOT_CUT.sub(" ", f"{listing.get('title') or ''}\n{listing.get('description') or ''}")
+    return bool(_LABEL_CUT.search(text))
+
+
+def _halve_for_cut_label(result):
+    """Once per result: a piece nobody can prove is worth half to the next buyer too."""
+    if result.get("vinted_label_cut") or not _label_cut(result):
+        return
+    result["vinted_label_cut"] = True
+    for key in ("estimated_resale_value", "vinted_strong_estimated_resale_value", "vinted_ai_raw_resale"):
+        value = engine._sane_ai_price(result.get(key))
+        if value is not None:
+            result[key] = round(value * VINTED_LABEL_CUT_VALUE, 2)
+    rating, discount = engine.compute_deal_rating(
+        result.get("vinted_expected_paid"), result.get("estimated_resale_value"))
+    if rating is not None:
+        result["deal_rating"], result["discount_pct"] = rating, discount
+
+
 def _owner_notes(result):
     """Owner 11-20: things that used to block and now ride along as notes."""
     listing = result.get("listing") or {}
@@ -3763,7 +3802,12 @@ def _owner_notes(result):
         notes.append(f"pants waist {waist}: needs tailoring")
     if result.get("vinted_light_damage"):
         notes.append(f"light damage: {result['vinted_light_damage']}")
-    if result.get("vinted_no_label_note"):
+    if _label_cut(result):
+        notes.append("MAKER LABEL CUT OUT: can't prove the brand, valued at half")
+    elif result.get("vinted_no_label_note") or (
+        result.get("vinted_strong_checked") is True
+        and result.get("vinted_strong_brand_label_visible_and_consistent") is False
+    ):
         notes.append("no label in photos")
     grade = result.get("vinted_strong_condition_grade")
     if grade in {"fair", "poor"}:
@@ -3951,7 +3995,7 @@ def _vinted_strong_prompt(result, brand):
         f"Listing description: {description!r}.\n\n"
         "Return strict JSON only, without markdown, in exactly this shape: "
         '{"brand_label_visible_and_consistent": bool, "brand_label_reason": string, '
-        '"label_shows_different_brand": bool, '
+        '"label_shows_different_brand": bool, "maker_label_cut_out": bool, '
         '"counterfeit_indicators": bool, "counterfeit_reason": string, '
         '"condition_grade": string, "flaws_found": [string], '
         '"premium_desirable_piece": bool, "premium_reason": string, '
@@ -3976,7 +4020,11 @@ def _vinted_strong_prompt(result, brand):
         "claim, familiar design, or logo alone is not enough. State what is readable in "
         f"brand_label_reason. label_shows_different_brand is true when any readable "
         f"garment label names a maker other than {brand} (for example a store brand "
-        f"suit made from {brand} fabric), otherwise false. counterfeit_indicators is true for inconsistent labels, "
+        f"suit made from {brand} fabric), otherwise false. maker_label_cut_out is true only when "
+        "the photos or description show the maker's own neck or inside label was cut, ripped "
+        "or taken out (a leftover stub, or only a care tag names the brand and the neck is "
+        "shown bare); false when it is merely not photographed, or only a store hangtag is "
+        "gone. counterfeit_indicators is true for inconsistent labels, "
         "fonts, construction, stitching, hardware, seller replica language (Maison "
         "Margiela's Replica line name is not replica language), or other "
         "authenticity concerns. condition_grade must be exactly one of nwt, excellent, "
@@ -4582,6 +4630,7 @@ class VintedFastLane:
         result["vinted_strong_label_other_brand"] = strong_result.get(
             "label_shows_different_brand"
         )
+        result["vinted_strong_label_cut"] = strong_result.get("maker_label_cut_out")
         result["vinted_strong_counterfeit_indicators"] = strong_result.get(
             "counterfeit_indicators"
         )
@@ -4731,6 +4780,9 @@ class VintedFastLane:
             return None
         # The store-brand label on an LP-cloth overcoat is expected (its own row).
         gap_coat = result.get("vinted_gap_coat") is True
+        _halve_for_cut_label(result)
+        if gap_coat and result.get("vinted_label_cut"):
+            return "maker label cut out: a coat judged on its maker needs the label"
         # A maker with no sold row is judged as a coat, so its label can't disprove it.
         cloth_coat = _lane_cloth_coat(result) or (gap_coat and _price_table_row(result) is None)
         if result.get("vinted_strong_label_other_brand") is True and not cloth_coat:
@@ -4847,8 +4899,9 @@ class VintedFastLane:
         strong_resale = result.get("vinted_strong_estimated_resale_value")
         if strong_resale is None:
             return "second-look resale estimate missing"
+        cut_note = "maker label cut out, valued at half: " if result.get("vinted_label_cut") else ""
         if strong_resale < floor:
-            return (
+            return cut_note + (
                 f"second-look resale ${strong_resale:g} below ${floor:g} brand floor"
             )
         cheap_resale = engine._sane_ai_price(result.get("estimated_resale_value"))
@@ -4874,6 +4927,7 @@ class VintedFastLane:
         # List price only: an offer already names its own price.
         slack = 0.0 if (
             result.get("vinted_brand_key") == "peter millar" or result.get("vinted_offer_view")
+            or result.get("vinted_label_cut")
         ) else VINTED_CLOSE_MISS_SLACK
         if cap is not None and expected_paid > cap + slack:
             return f"expected paid ${expected_paid:.2f} over the ${cap:g} all-in cap for this brand"
@@ -4882,7 +4936,7 @@ class VintedFastLane:
         if slack and fraction == 0.4:  # the wider named lines don't stretch again
             limit = min(limit + slack, conservative_resale * 0.5)
         if expected_paid > limit:
-            return (
+            return cut_note + (
                 f"expected paid ${expected_paid:g} exceeds {fraction:.0%} of conservative "
                 f"${conservative_resale:g} resale"
             )
@@ -5095,6 +5149,7 @@ class VintedFastLane:
             or _knockoff_house_tag(listing, result.get("vinted_brand_key"))
             or "brooks brothers" in title.casefold()
             or _VINTED_INSTANT_SKIP_WORDS.search(title)
+            or _label_cut(result)
             or not (
                 _VINTED_INSTANT_GARMENT.search(title)
                 or _is_bare_brand_title(title, result.get("vinted_brand_key"))
