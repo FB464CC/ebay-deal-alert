@@ -3572,7 +3572,7 @@ def _is_gamecocks(result, summary=""):
 
 
 _PM_NOT_A_POLO = re.compile(
-    r"\bzip|\b(?:sweaters?|sweatshirts?|vests?|pullovers?|hood(?:ie|ed|y)|jackets?|cardigans?|crew\s?necks?"
+    r"zip|\b(?:sweaters?|sweatshirts?|vests?|pullovers?|hood(?:ie|ed|y)|jackets?|cardigans?|crew\s?necks?"
     r"|t-?shirts?|tees?|hats?|caps?)\b", re.IGNORECASE,
 )
 
@@ -3591,10 +3591,13 @@ def _pm_plain_polo_reason(result):
         return None
     title = str((result.get("listing") or {}).get("title") or "")
     summary = str(result.get("vinted_ai_summary") or "")
-    polo = _VINTED_POLO.search(title) or not _PM_NOT_A_POLO.search(title) and (
-        _VINTED_POLO.search(summary)
-        or _price_table_row(result, summary) == VINTED_PRICE_TABLE[("peter millar", "polo")]
-    )
+    if _PM_NOT_A_POLO.search(title):
+        # "Quarter zip golf shirt", "polo t-shirt": the title says both, so the photos decide.
+        polo = (_VINTED_POLO.search(title) and _VINTED_POLO.search(summary)
+                and not _PM_NOT_A_POLO.search(summary))
+    else:
+        polo = (_VINTED_POLO.search(title) or _VINTED_POLO.search(summary)
+                or _price_table_row(result, summary) == VINTED_PRICE_TABLE[("peter millar", "polo")])
     if polo and PM_POLOS_OFF:
         return _PM_POLO_OFF
     if (
