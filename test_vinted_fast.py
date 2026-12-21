@@ -4232,7 +4232,6 @@ def test_offer_alert_sanity_check_runs_beside_the_strong_look(tmp_path):
     assert ntfy.call_args.args[0].startswith("OFFER Canali")
 
 
-@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_gamecock_title_is_not_rejected_for_a_generic_collegiate_photo_summary(tmp_path):
     # Audit 11-16: "$12 Peter Millar Gamecock Polo" died as "other school/team
     # gear (collegiate)" because the photo summary never said "Gamecock".

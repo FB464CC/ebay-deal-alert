@@ -439,7 +439,6 @@ def test_instant_and_gift_lines_have_no_title(tmp_path, caplog, monkeypatch):
 
 # --- review 12-03 (R4-R9) -----------------------------------------------------
 
-@mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
 def test_gamecocks_pm_keeps_its_great_deal_line(tmp_path):
     # R4: owner 11-17 "$12 gamecock PM polo" (50% line, $40 value).
     assert fast._pm_steal_only_reason(
