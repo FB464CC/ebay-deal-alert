@@ -128,3 +128,15 @@ def test_coats_and_work_bags_both_beat_peter_millar_in_the_same_number_of_turns(
     assert texts.count("overcoat") > texts.count("peter millar")
     slots = {f["query"]: int(f.get("slots", 1)) for f in fast.VINTED_TEXT_FEEDS}
     assert sum(slots[q] for q in ("peter millar", "briefcase", "overcoat", "topcoat")) == 9  # 7+1+1 before
+
+
+# --- review/7: "may have" with a place named is this garment's stain, not a shop disclaimer ---
+
+@pytest.mark.parametrize("desc,blocked", [
+    ("May have small stains in the armpits and other flaws", True),
+    ("Might show stains around the collar and other flaws", True),
+    ("May have minor flaws, stains, marks, wear, or other imperfections", False),
+])
+def test_a_placed_stain_is_not_boilerplate(desc, blocked):
+    reason = engine.condition_hard_fail_reason("Zegna sweater", f"Zegna sweater {desc}")
+    assert bool(reason) is blocked

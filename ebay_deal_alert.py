@@ -5016,7 +5016,7 @@ _STAIN_BOILERPLATE = re.compile(
     r"|\bif\s+there\s+(?:are|is)\s+any\s+(?:[a-z]+\s*(?:,|\bor\b|\band\b)\s*)*stains?\b(?!\s+(?:on|under|at|near|in)\b)"
     r"|\bany\s+(?:[a-z]+\s*(?:,|\bor\b|\band\b)\s*)*stains?\s+(?:will|would)\s+be\s+"
     r"(?:pointed|shown|pictured|noted|disclosed|listed|mentioned|photographed)\b"
-    r"|\b(?:may|might|could)\s+(?:have|show|find|contain)\s+(?:(?!\b(?:on|under|at|near)\b)[^.;!?\n]){0,60}?\bstains?\b"
+    r"|\b(?:may|might|could)\s+(?:have|show|find|contain)\s+(?:(?!\b(?:on|under|at|near)\b)[^.;!?\n]){0,60}?\bstains?\b(?!\s+(?:in|around)\b)"
     r"(?:(?!\b(?:on|under|at|near)\b)[^.;!?\n]){0,40}?\b(?:etc|other\s+(?:imperfections|flaws|issues|defects))\b"
     r"|\boccasional\s+unnoticed\s+stains?\b(?!\s+(?:on|under|at|near|in)\b)"
     r"|\bcan\s+be\s+seam[\s-]*ripped\b",
