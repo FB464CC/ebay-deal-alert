@@ -1988,7 +1988,7 @@ def test_cheap_top_gets_a_message_alert_but_cheap_pants_do_not(tmp_path):
     # Owner 11-10: polos list at $10-$20, under the $25 offer floor. A $24.80
     # polo with $54 resale fails at list even with the 12-21 $5 allowance and at the
     # 80% offer, and passes at a $13 message. Pants keep the $25 floor.
-    row, ntfy, _send = _run_offer(tmp_path, 24.8, 54, "Canali polo", "other")
+    row, ntfy, _send = _run_offer(tmp_path, 24.8, 54, "Isaia polo", "other")
     assert row["verdict"] == "OFFER_ALERTED"
     assert ntfy.call_args.args[0].startswith("MESSAGE Canali $13 (list $24.8)")
 
@@ -2478,12 +2478,12 @@ def test_review_fixes_price_caps_null_reply_and_age(tmp_path, monkeypatch):
         return fast._price_table_row({"listing": {"title": title}})
     # "Polo Ralph Lauren" is the brand, not a polo shirt.
     assert row("Polo Ralph Lauren Purple Label cashmere sweater") == (235, 1200)
-    assert row("Ralph Lauren Purple Label polo shirt") == (65, 450)
+    assert row("Ralph Lauren Purple Label polo shirt") == (90, 450)
     for title in ("Loro Piana cashmere overcoat", "Canali cashmere sportcoat",
                   "Zegna knit sneakers", "Brioni silk ties"):
         assert row(title) is None, title
     # Title decides the piece; garments never borrow another garment's row.
-    assert row("Kiton polo shirt") is None
+    assert row("Isaia polo shirt") is None
     assert row("Loro Piana cashmere quarter zip") == (300, 1500)
     assert fast._price_table_row(
         {"listing": {"title": "Zegna cashmere sweater"}}, "navy shirt collar visible"
@@ -4307,14 +4307,14 @@ def test_price_table_covers_suits_tom_ford_and_brioni_kiton_knits():
     assert capped("Canali wool suit 42R", 400.0) == (140, True)
     assert capped("Zegna suit 42R", 500.0) == (160, True)
     assert capped("Brioni suit 44R", 900.0) == (275, True)
-    assert capped("Kiton suit 42R", 900.0) == (900, None)  # no sold data: AI stands
+    assert capped("Kiton suit 42R", 900.0) == (500, True)  # 12-21: eBay sold n=59
     assert capped("Nike track suit", 80.0) == (80, None)
     assert capped("Tom Ford zip mock neck sweater", 250.0) == (175, True)
     assert capped("Tom Ford cashmere crewneck", 500.0) == (225, True)
     assert capped("Brioni cashmere v-neck sweater", 400.0) == (150, True)
     assert capped("Brioni wool sweater", 250.0) == (115, True)
     assert capped("Kiton cashmere cardigan", 600.0) == (220, True)
-    assert capped("Kiton knit polo", 300.0) == (130, True)  # falls through to its knit row
+    assert capped("Kiton knit polo", 300.0) == (80, True)  # 12-21: its own polo row
     assert capped("Peter Millar polo", 20.0) == (20, True)  # table-backed, not raised
 
 

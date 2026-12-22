@@ -2881,7 +2881,28 @@ VINTED_PRICE_TABLE = {
     ("kiton", "shirt"): (75, 950),
     ("brioni", "shirt"): (60, 850),
     ("brunello cucinelli", "shirt"): (90, 750),
-    ("purple label", "polo"): (65, 450),
+    # 12-21 eBay used sold, men's (audit/resale_check_fabric_2026_12_21.md): the pieces
+    # below had no row, so the AI's guess stood, or borrowed another garment's row.
+    ("purple label", "polo"): (90, 450),  # n=135 median 90 (was 65; 11-24 also said 90)
+    ("purple label", "knit polo"): (150, 700),  # n=33 median 200, quarter 80: set between
+    ("purple label", "shirt"): (80, 450),  # n=146 median 80
+    ("purple label", "tee"): (80, 250),  # n=14 median 80
+    ("loro piana", "polo"): (110, 700),  # n=60 median 129, fixed-price 100; knit n=47 fixed-price 115
+    ("loro piana", "shirt"): (110, 700),  # n=105 median 115, fixed-price 111
+    ("loro piana", "tee"): (150, 500),  # n=24 median 150
+    ("loro piana", "hat"): (125, 500),  # n=64 median 139, fixed-price 126 (was the $300 sweater row)
+    ("brioni", "polo"): (70, 550),  # n=55 median 70
+    ("brioni", "knit polo"): (95, 800),  # n=67 median 98, fixed-price 94
+    ("kiton", "polo"): (80, 700),  # n=18 median 80
+    ("canali", "polo"): (40, 250),  # n=35 median 40
+    ("canali", "shirt"): (30, 300),  # n=222 median 32, fixed-price 30
+    ("tom ford", "shirt"): (100, 600),  # n=146 median 114, fixed-price 100
+    ("tom ford", "tee"): (80, 350),  # n=42 median 80
+    ("brunello cucinelli", "tee"): (90, 450),  # n=43 median 93, fixed-price 90
+    ("zegna", "tee"): (50, 250),  # n=91 median 51 (was the $35 shirt row)
+    ("zegna", "hat"): (100, 350),  # n=15 median 128, fixed-price 99
+    ("kiton", "suit"): (500, 8000),  # n=59 median 535, fixed-price 500
+    ("isaia", "suit"): (375, 4000),  # n=73 median 389
     ("canali", "cashmere"): (70, 1150),
     # Owner 11-24: $110 was too high. 89 eBay sold Canali crewnecks: median $70
     # with cashmere in the mix; cotton ones $20-45 (size 54 cotton sold at $45).
@@ -2997,6 +3018,7 @@ VINTED_KNIT_FABRIC_VALUES = {
     ("zegna", "pure cashmere"): 175,  # n=43 median 175
     ("zegna", "cashmere blend"): 110,  # n=116 median 125, fixed-price sales 102
     ("zegna", "cotton"): 55,  # n=86 median 59, fixed-price sales 53
+    ("zegna", "synthetic"): 55,  # acrylic n=14 $60, viscose n=9 $60, polyester n=8 $50
     ("loro piana", "cashmere blend"): 230,  # n=33 median 230
     ("loro piana", "cotton"): 155,  # n=45 median 170, fixed-price sales 152
     ("loro piana", "wool"): 250,  # n=16 median 250 without zip jackets
@@ -3057,6 +3079,8 @@ _PRICE_TABLE_PIECES = (
     ("quarter-zip", r"quarter|1/4|half[\s-]*zip|1/2[\s-]*zip"),
     # Owner 11-30: a "golf shirt" valued at $60 skipped the $30 polo row.
     ("polo", r"\bpolo|golf[\s-]*shirt|summer\s*comfort"),
+    # Only read for a brand with a t-shirt row, like sweatshirt below.
+    ("tee", r"\bt[\s-]*shirts?\b|\btees?\b"),
     ("shirt", r"\bshirt|button[\s-]*(?:down|up)"),
     ("cashmere", r"cashmere"),
     # Only read for a brand with a sweatshirt row (_price_table_row).
@@ -3476,39 +3500,91 @@ _KNIT_FIBERS = {
     "cotton": r"cotton|cotone", "silk": r"silk|seta", "linen": r"linen|lino",
     "synthetic": r"polyester|acrylic|nylon|polyamide|viscose|rayon|modal|elastane",
 }
-_KNIT_CASHMERE_SHARE = re.compile(
-    r"(\d{1,3})\s*%\s*(?:(?:pure|baby|extra|fine|virgin|italian)\s+)*(?:cashmere|cachemire|kashmir)", re.I)
-_KNIT_CASHMERE_SHARE_AFTER = re.compile(r"(?:cashmere|cachemire|kashmir)\s*[:(-]?\s*(\d{1,3})\s*%", re.I)
-_KNIT_PURE_CASHMERE = re.compile(r"\b(?:pure|puro|all)\s+(?:cashmere|cachemire)", re.I)
+_KNIT_FIBER = re.compile("|".join(rf"(?P<{name}>\b(?:{words})\w*)" for name, words in _KNIT_FIBERS.items()), re.I)
+_KNIT_PURE = re.compile(r"\b(?:pure|puro|all)\s+(?:cashmere|cachemire)", re.I)
+_KNIT_BLEND = re.compile(r"\b(?:blend|mix|misto)", re.I)
+# A care tag can list the lining or trim too: "Shell: 100% wool. Trim: 100% cashmere".
+_KNIT_TRIM = re.compile(r"\b(?:trim|lining|lined|fodera|elbow\w*|patch\w*|ribs?|collar|cuffs?|pocket\w*)\s*:.*?"
+                        r"(?=\b(?:shell|body|outer|main)\s*:|$)", re.I | re.S)
+_FIBER_WORDS = "|".join(_KNIT_FIBERS.values())
+_NUMBER_FIRST = rf"(?:\d{{1,3}}\s*%\s*(?:[a-z]+\s+){{0,2}}?(?:{_FIBER_WORDS})\w*[\s,/&+.;-]*(?:and\s+)?)+"
+_FIBER_FIRST = rf"(?:\b(?:{_FIBER_WORDS})\w*\s*[:(-]?\s*\d{{1,3}}\s*%\)?[\s,/&+.;-]*(?:and\s+)?)+"
+# In a description only fibers with a percentage count, so "looks great under a
+# cashmere coat" or "not 100% cashmere" changes nothing.
+_KNIT_STATED = re.compile(rf"(?<!\d)(?<!not )(?<!than )(?<!n't )(?:{_FIBER_FIRST}|{_NUMBER_FIRST})", re.I)
+
+
+def _fiber_shares(text):
+    """{fiber: percent or None}. Tags are written "95% wool 5% cashmere" or
+    "Wool 95% Cashmere 5%"; ending on a number means the fiber comes first."""
+    text = _KNIT_TRIM.sub(" ", str(text or ""))
+    marks = sorted(
+        [(m.start(), int(m.group(1))) for m in re.finditer(r"(\d{1,3})\s*%", text)]
+        + [(m.start(), m.lastgroup) for m in _KNIT_FIBER.finditer(text)])
+    kinds = [mark for _at, mark in marks]
+    fiber_first = bool(kinds) and isinstance(kinds[-1], int)
+    shares = {}
+    for at, mark in enumerate(kinds):
+        if isinstance(mark, int):
+            continue
+        near = at + 1 if fiber_first else at - 1
+        share = kinds[near] if 0 <= near < len(kinds) and isinstance(kinds[near], int) else None
+        if shares.get(mark) is None:
+            shares[mark] = share
+    return shares
+
+
+def _fabric_of(text):
+    shares = _fiber_shares(text)
+    if "cashmere" in shares:
+        share = shares["cashmere"]
+        if share is None:
+            if _KNIT_PURE.search(text):
+                return "pure cashmere"
+            return "cashmere blend" if len(shares) > 1 or _KNIT_BLEND.search(text) else "cashmere"
+        if share >= 85:
+            return "pure cashmere"
+        if share >= 30:
+            return "cashmere blend"
+        shares.pop("cashmere")  # a dash of cashmere sells as what the rest is
+    # The fiber that sets the price; "cotton" and "synthetic" only when alone.
+    return next((name for name in ("wool", "silk", "linen", "cotton", "synthetic") if name in shares), None)
+
+
 # "Loro Piana cashmere hat" and "350g cashmere silk cone" took the sweater row.
 _NOT_A_KNIT_TOP = re.compile(
     r"\b(?:hats?|caps?|beanies?|gloves?|socks?|blankets?|throws?|cones?|yarn|fabric|swatch\w*)\b", re.I)
 
 
 def _knit_fabric(result):
-    """What a sweater is made of: the care tag first, then the title. Never the
-    photo summary, which says things like "rather than 100% cashmere"."""
-    title = str((result.get("listing") or {}).get("title") or "")
-    for text in (str(result.get("vinted_fabric_tag") or ""), title):
-        found = {name for name, words in _KNIT_FIBERS.items() if re.search(rf"\b(?:{words})", text, re.I)}
-        if not found:
-            continue
-        if "cashmere" in found:
-            share = _KNIT_CASHMERE_SHARE.search(text) or _KNIT_CASHMERE_SHARE_AFTER.search(text)
-            if share is None and _KNIT_PURE_CASHMERE.search(text):
-                return "pure cashmere"
-            if share is None:
-                return "cashmere blend" if len(found) > 1 else "cashmere"
-            if int(share.group(1)) >= 85:
-                return "pure cashmere"
-            if int(share.group(1)) >= 30:
-                return "cashmere blend"
-            found.discard("cashmere")  # a dash of cashmere sells as what the rest is
-        # The fiber that sets the price; "cotton" and "synthetic" only when alone.
-        for name in ("wool", "silk", "linen", "cotton", "synthetic"):
-            if name in found:
-                return name
+    """What a sweater is made of: the care tag first, then the title, then a
+    percentage the seller wrote in the description. Never the photo summary,
+    which says things like "rather than 100% cashmere"."""
+    listing = result.get("listing") or {}
+    stated = _KNIT_STATED.search(str(listing.get("description") or ""))
+    for text in (str(result.get("vinted_fabric_tag") or ""), str(listing.get("title") or ""),
+                 stated.group(0) if stated else ""):
+        fabric = _fabric_of(text)
+        if fabric:
+            return fabric
     return None
+
+
+def _cashmere_on_tag(result):
+    """The care tag itself states the cashmere share ("Cashmere 100%", "pure cashmere")."""
+    tag = str(result.get("vinted_fabric_tag") or "")
+    return _fabric_of(tag) in {"pure cashmere", "cashmere blend"} and (
+        _fiber_shares(tag).get("cashmere") is not None or bool(_KNIT_PURE.search(tag)))
+
+
+def _knit_top_title(title):
+    """A sweater, by its title: the only garment the fabric values were read from."""
+    title = _PRICE_TABLE_NOT_A_POLO.sub(" ", title)
+    pieces = dict(_PRICE_TABLE_PIECES)
+    return not (
+        _VINTED_SUIT.search(title) or _PRICE_TABLE_SKIP.search(title) or _NOT_A_KNIT_TOP.search(title)
+        or re.search("|".join(pieces[p] for p in ("polo", "tee", "shirt", "vest", "sweatshirt")), title, re.I)
+    ) and bool(re.search("|".join(pieces[p] for p in ("sweater", "quarter-zip", "cashmere")), title, re.I))
 
 
 def _price_table_row(result, summary=""):
@@ -3522,10 +3598,7 @@ def _price_table_row(result, summary=""):
     if brand in {None, "peter millar"} or not any(knit_rows):
         return row
     if row is None:
-        pieces = dict(_PRICE_TABLE_PIECES)
-        if (_PRICE_TABLE_SKIP.search(title) or not re.search(
-                rf"{pieces['sweater']}|{pieces['quarter-zip']}", title, re.I)
-                or re.search(rf"{pieces['polo']}|{pieces['shirt']}|{pieces['vest']}|{pieces['sweatshirt']}", title, re.I)):
+        if not _knit_top_title(title):
             return None
     elif row not in knit_rows:
         return row
@@ -3537,7 +3610,12 @@ def _price_table_row(result, summary=""):
     base = cashmere if fabric and "cashmere" in fabric else sweater
     if value is not None:
         return value, (base or (None, _KNIT_FABRIC_RETAIL.get(brand, (row or cashmere)[1])))[1]
-    if fabric is None:
+    if fabric is None or base is None:
+        # No sold price for this fabric (Cucinelli wool, Loro Piana silk): cap it at the
+        # house's cheapest known fabric, never leave the AI's number uncapped.
+        known = [v for (house, _f), v in VINTED_KNIT_FABRIC_VALUES.items() if house == brand]
+        if fabric is not None and known:
+            return min(known), _KNIT_FABRIC_RETAIL.get(brand, (row or cashmere)[1])
         return row or sweater
     return base
 
@@ -3570,8 +3648,13 @@ def _price_table_base_row(result, summary=""):
         return VINTED_PRICE_TABLE[(brand, "shoes")]
     if brand == "hermes" and re.search(r"\b(?:neck)?ties?\b", title, re.I):
         return VINTED_PRICE_TABLE[(brand, "tie")]
-    if brand == "peter millar" and _HAT.search(title):
+    # "Cap toe oxford shoes" and a tie with "Santa hats" are not hats.
+    if (brand, "hat") in VINTED_PRICE_TABLE and _HAT.search(title) and (
+            brand == "peter millar" or not _PRICE_TABLE_SKIP.search(title)):
         return VINTED_PRICE_TABLE[(brand, "hat")]
+    if ((brand, "knit polo") in VINTED_PRICE_TABLE and _KNIT_POLO.search(f"{title} {result.get('vinted_fabric_tag') or ''}")
+            and re.search(r"\bpolo", _PRICE_TABLE_NOT_A_POLO.sub(" ", title), re.I)):
+        return VINTED_PRICE_TABLE[(brand, "knit polo")]
     # Knit/wool Zegna polos sell like sweaters ($67), not cotton polos ($36).
     if brand == "zegna" and re.search(r"\bpolo", title, re.I) and _KNIT_POLO.search(f"{title} {summary or ''}"):
         knit = "cashmere" if re.search(r"cashmere", f"{title} {summary or ''}", re.I) else "sweater"
@@ -3597,7 +3680,7 @@ def _price_table_base_row(result, summary=""):
     # A sweatshirt word must not change how a brand without that row is read.
     pieces = [
         (piece, pattern) for piece, pattern in _PRICE_TABLE_PIECES
-        if piece != "sweatshirt" or (brand, piece) in VINTED_PRICE_TABLE
+        if piece not in {"sweatshirt", "tee"} or (brand, piece) in VINTED_PRICE_TABLE
     ]
     if any(re.search(pattern, title, re.I) for _piece, pattern in pieces):
         source = title
@@ -3605,7 +3688,7 @@ def _price_table_base_row(result, summary=""):
     for piece, pattern in pieces:
         if not re.search(pattern, source, re.I):
             continue
-        garment = piece in {"vest", "quarter-zip", "polo", "shirt"}
+        garment = piece in {"vest", "quarter-zip", "polo", "tee", "shirt"}
         if garment and garment_missed:
             continue
         if (brand, piece) in VINTED_PRICE_TABLE:
@@ -3742,14 +3825,15 @@ def _cap_to_price_table(result, key, summary="", index=0):
         row is not None and index == 0 and result.get(key) is not None and result[key] < row[0]
         and not result.get("vinted_light_damage")
         and (row == VINTED_PRICE_TABLE[("brunello cucinelli", "shirt")] and brand == "brunello cucinelli"
-             or brand not in {None, "peter millar"} and _KNIT_CASHMERE_SHARE.search(str(result.get("vinted_fabric_tag") or ""))
-             and "cashmere" in (_knit_fabric(result) or "") and not _NOT_A_KNIT_TOP.search(title))
+             and not re.search(r"over[\s-]*shirt|shacket|sweat|jacket", title, re.I)
+             or brand not in {None, "peter millar"} and _cashmere_on_tag(result) and _knit_top_title(title))
         and (
             result.get("vinted_strong_checked") is not True
             or result.get("vinted_strong_brand_label_visible_and_consistent") is True
         )
     ):
         result[key] = min(float(row[0]), result[key] * 1.5)
+        result["vinted_row_raised"] = True
     # Owner 11-30: Suffolk resale is fixed at the eBay median, up as well as down.
     # Owner 12-03 (sweep rec #10): raised only on a readable label and no vest.
     # The first look runs before any label is read, so its raise is provisional;
@@ -3809,6 +3893,16 @@ def _price_table_ceiling_reason(result, category):
     if not probe.get("vinted_price_table"):
         return None
     ceiling = probe["estimated_resale_value"]
+    # 12-21: "Zegna sweater" with no fabric named anywhere may be cashmere on its
+    # care tag ($175, not $65), and only the photos show that.
+    house = _price_table_brand(str(listing.get("title") or ""))
+    if (
+        not lane and house not in {None, "peter millar"} and _knit_fabric(probe) is None
+        and ceiling == (VINTED_PRICE_TABLE.get((house, "sweater")) or (None,))[0]
+        and not _NOT_A_KNIT_TOP.search(str(listing.get("title") or ""))
+    ):
+        ceiling = max(ceiling, VINTED_KNIT_FABRIC_VALUES.get((house, "pure cashmere"), 0),
+                      (VINTED_PRICE_TABLE.get((house, "cashmere")) or (0,))[0])
     paid = result.get("vinted_expected_paid")
     if paid is None:
         paid = _set_vinted_negotiation_prices(result)
@@ -5151,7 +5245,7 @@ class VintedFastLane:
         # Review 12-15: a lane's first-look raise to the row is provisional; with
         # no label read it falls back to the AI's own number.
         raw = engine._sane_ai_price(result.get("vinted_ai_raw_resale"))
-        if _lane_kind(result.get("search_id")) and not label_seen and raw is not None:
+        if (_lane_kind(result.get("search_id")) or result.get("vinted_row_raised")) and not label_seen and raw is not None:
             cheap_resale = min(cheap_resale, raw)
         # Owner 11-20: mean of the two looks (was min); the 40% fraction stays.
         conservative_resale = (cheap_resale + strong_resale) / 2

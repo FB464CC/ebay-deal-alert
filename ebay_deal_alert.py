@@ -10247,6 +10247,7 @@ def append_alert_log(
         "vinted_strong_premium",
         "vinted_strong_premium_reason",
         "vinted_strong_estimated_resale_value",
+        "vinted_fabric_tag",
         "vinted_ai_raw_resale",
         "vinted_strong_raw_resale",
         "vinted_price_table",

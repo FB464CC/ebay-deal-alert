@@ -67,7 +67,7 @@ def _num(v):
 def _result(rec):
     """Shape a log row like the lane's result dict so _price_table_row works."""
     return {"listing": {"title": rec.get("title", "")},
-            "visible_brand_evidence": rec.get("vinted_brand") or "",
+            "visible_brand_evidence": rec.get("vinted_brand") or "", "vinted_fabric_tag": rec.get("vinted_fabric_tag"),
             "vinted_ai_summary": rec.get("vinted_ai_summary") or "",
             "vinted_strong_logo_desc": rec.get("vinted_strong_logo_desc") or ""}
 

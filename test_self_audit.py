@@ -21,14 +21,14 @@ def rec(title, verdict, days=1, price=20.0, first=60.0, strong=60.0, cons=None, 
 
 def rows():
     out = [
-        rec("Kiton Polo Navy", "REVIEW", delivered=True, first=90),            # AI-only alert
+        rec("Isaia Polo Navy", "REVIEW", delivered=True, first=90),            # AI-only alert
         rec("Isaia Dress Shirt", "REJECTED", price=30, cons=70, reason="expected paid $30 exceeds 40% of conservative $70 resale"),  # gap, near miss: 30 vs 28 -> +7%
         rec("Isaia Dress Shirt", "REJECTED", price=60, cons=70, reason="expected paid $30 exceeds 40% of conservative $70 resale"),  # gap, not near
         rec("Zegna Dress Shirt", "REVIEW", delivered=True, first=50),          # row alert (35)
         rec("Zegna Shirt Blue", "REJECTED", first=45),
         rec("Zegna Shirt White", "REJECTED", first=40),
         rec("Peter Millar Polo", "OFFER_ALERTED", first=60),
-        rec("Old Kiton Polo", "REVIEW", delivered=True, days=9),                # outside window
+        rec("Old Isaia Polo", "REVIEW", delivered=True, days=9),                # outside window
         rec("Canali Shirt", "STRONG_LOOK_UNAVAILABLE", first=None, strong=None),
         rec("Canali Shirt", "NO_AI_BUDGET", first=None, strong=None),
         {"type": "feedback", "outcome": "bought", "item_id": "vinted:1",
@@ -55,15 +55,15 @@ def test_window_and_counts(tmp_path):
 def test_alert_mix(tmp_path):
     rep = sa.analyze(sa.load(write(tmp_path), 7))
     assert rep["by_category"] == [("other", 3)]
-    assert ("kiton polo", 1) in rep["by_combo"]
+    assert ("isaia polo", 1) in rep["by_combo"]
 
 
 def test_ai_only_recomputed_not_flag_trusted(tmp_path):
     data = rows()
-    data[0]["vinted_price_table"] = True  # lying flag; no Kiton polo row exists
+    data[0]["vinted_price_table"] = True  # lying flag; no Isaia polo row exists
     data[3]["vinted_price_table"] = False  # Zegna shirt does have a row
     rep = sa.analyze(sa.load(write(tmp_path, data), 7))
-    assert [r["title"] for r in rep["ai_only"]] == ["Kiton Polo Navy"]
+    assert [r["title"] for r in rep["ai_only"]] == ["Isaia Polo Navy"]
 
 
 def test_pm_plain_shirt_now_has_a_row():
@@ -73,7 +73,7 @@ def test_pm_plain_shirt_now_has_a_row():
 def test_gaps_ranked(tmp_path):
     rep = sa.analyze(sa.load(write(tmp_path), 7))
     assert rep["gaps"][0] == (("isaia", "shirt"), 2)
-    assert (("kiton", "polo"), 1) in rep["gaps"]
+    assert (("isaia", "polo"), 1) in rep["gaps"]
 
 
 def test_near_miss_math(tmp_path):
@@ -96,7 +96,7 @@ def test_push_body_cap_and_content(tmp_path):
     rep = sa.analyze(sa.load(write(tmp_path), 7))
     body = sa.push_body(rep)
     assert len(body) <= 900 and body.endswith("Reply in Claude: good/bad + why")
-    assert "Kiton" in body
+    assert "Isaia Polo" in body
     rep["ai_only"] = rep["ai_only"] * 20
     rep["gaps"] = [(("x" * 80, "y"), 1)] * 8
     assert len(sa.push_body(rep)) <= 900
