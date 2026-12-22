@@ -16,9 +16,9 @@ def _basis(title, first, strong, table):
 
 
 def test_an_ai_guess_is_not_called_a_sold_price():
-    # 12-15 Loro Piana 11229357371: $188 was the mean of two guesses; the row says $300.
+    # 12-15 Loro Piana 11229357371: $188 was the mean of two guesses; the row said $300 (a cashmere-silk blend is $230 since the 12-21 fabric rows).
     assert _basis("Loro Piana Cashmere Silk Sweater Mens IT 50", 250, 125, True) == (
-        "resale: AI estimate, under the $300 in the sold-price table"
+        "resale: AI estimate, under the $230 in the sold-price table"
         " (its two looks disagree: $250 and $125)")
     assert _basis("Hermes silk tie", 75, 75, True) == "resale: sold-price table"
 

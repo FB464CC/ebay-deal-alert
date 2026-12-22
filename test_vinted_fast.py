@@ -4310,10 +4310,10 @@ def test_price_table_covers_suits_tom_ford_and_brioni_kiton_knits():
     assert capped("Kiton suit 42R", 900.0) == (900, None)  # no sold data: AI stands
     assert capped("Nike track suit", 80.0) == (80, None)
     assert capped("Tom Ford zip mock neck sweater", 250.0) == (175, True)
-    assert capped("Tom Ford cashmere crewneck", 500.0) == (275, True)
-    assert capped("Brioni cashmere v-neck sweater", 400.0) == (130, True)
-    assert capped("Brioni wool sweater", 250.0) == (90, True)
-    assert capped("Kiton cashmere cardigan", 600.0) == (200, True)
+    assert capped("Tom Ford cashmere crewneck", 500.0) == (225, True)
+    assert capped("Brioni cashmere v-neck sweater", 400.0) == (150, True)
+    assert capped("Brioni wool sweater", 250.0) == (115, True)
+    assert capped("Kiton cashmere cardigan", 600.0) == (220, True)
     assert capped("Kiton knit polo", 300.0) == (130, True)  # falls through to its knit row
     assert capped("Peter Millar polo", 20.0) == (20, True)  # table-backed, not raised
 
@@ -4333,7 +4333,7 @@ def test_price_table_brand_is_the_house_not_the_mill_cloth():
     # The title names the house; the photo summary only when it names none.
     assert capped("Peter Millar polo", 60.0, "Purple Label style polo") == (30, True)
     assert capped("Loro Piana cashmere sweater", 900.0) == (300, True)
-    assert capped("Men's cashmere sweater", 900.0, "Kiton label") == (200, True)
+    assert capped("Men's cashmere sweater", 900.0, "Kiton label") == (220, True)
 
 
 @mock.patch.object(fast, "PM_POLOS_OFF", False)  # the rule before 12-21
