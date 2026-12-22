@@ -48,7 +48,13 @@ VINTED_BRAND_FEED_MAX_PRICE = engine._CONFIG.get("VINTED_BRAND_FEED_MAX_PRICE")
 VINTED_BRAND_FEED_TAGS = frozenset({
     "ermenegildo zegna", "zegna", "loro piana", "brunello cucinelli", "kiton", "brioni", "isaia",
     "canali", "peter millar", "brooks brothers", "tom ford", "ralph lauren purple label",
+    # 12-21: owner wanted these at ~3 s too; one search holds them all (live probe).
+    "barbour", "allen edmonds", "alden", "common projects", "maison margiela", "hermès",
+    "seiko", "tissot", "hamilton", "longines",
 })
+# Tags with one saved search, shoes only. The tag alone routes the row, as in the
+# text feeds: "Allen Edmonds Park Avenue 12" never says "shoe".
+VINTED_SHOE_ONLY_TAGS = frozenset({"allen edmonds", "alden", "common projects"})
 # Sweaters only, top houses, low cap: 96 rows reach back weeks, so a price cut
 # on an old listing is seen. One read per cycle.
 VINTED_SHELF_FEED = engine._CONFIG.get("VINTED_SHELF_FEED")
@@ -2785,10 +2791,12 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
             order += _weighted_order(texts[start:start + cycle - 1],
                                      text_feeds[start:start + cycle - 1])
             order.append(texts[start + cycle - 1])
+            if shelf:  # every cycle, however many feeds share the background slot
+                order.append(("brands", {"id": "feed-shelf", **shelf}))
     else:
         order = _weighted_order(texts, text_feeds)
-    if shelf:
-        order.append(("brands", {"id": "feed-shelf", **shelf}))
+        if shelf:
+            order.append(("brands", {"id": "feed-shelf", **shelf}))
     schedule = []
     slots = VINTED_BRAND_SLOTS_PER_TEXT if brand_slots is None else brand_slots
     run = VINTED_TEXT_SLOTS_PER_BRAND if brand_slots is None else 1
@@ -6064,7 +6072,9 @@ class VintedFastLane:
         # much in wording to demand every query word.
         brand_feed = source_text is None
         if source_text is None:
-            source_text = (item.get("item_box") or {}).get("first_line") or ""
+            # The brand tag is "Hermès", the saved search "hermes".
+            source_text = marketplaces._fold_accents(str((item.get("item_box") or {}).get("first_line") or ""))
+            brand_feed = source_text.strip().lower() not in VINTED_SHOE_ONLY_TAGS
         source_words = set(_words(source_text))
         # The "cucinelli" text feed is the "brunello cucinelli" house. Route it
         # as that house so the garment-word rule below applies: 11-05..08 a $165

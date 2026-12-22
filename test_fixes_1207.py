@@ -46,7 +46,10 @@ def test_one_brand_search_covers_every_house_every_three_reads(tmp_path):
     assert gaps["feed-brands"] == 3
     assert gaps["feed-text-cucinelli"] <= 15 and gaps["feed-text-loro piana"] <= 15
     assert gaps["feed-text-purple label"] <= 17 and gaps["feed-text-zegna"] <= 18  # owner 12-15: overcoat feed
-    assert max(gaps.values()) <= 100 and "feed-shelf" in gaps
+    # 12-21: tagged pieces by these come in the 3 s search; the words are a backup.
+    backup = {f"feed-text-{q}" for q in ("barbour", "allen edmonds", "alden", "common projects", "tissot")}
+    assert max(gap for feed, gap in gaps.items() if feed not in backup) <= 100
+    assert max(gaps[feed] for feed in backup) <= 500 and gaps["feed-text-overcoat"] <= 20 and "feed-shelf" in gaps
     assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
 
 

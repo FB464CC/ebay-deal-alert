@@ -127,7 +127,7 @@ def test_coats_and_work_bags_both_beat_peter_millar_in_the_same_number_of_turns(
     assert texts.count("briefcase") > texts.count("peter millar")
     assert texts.count("overcoat") > texts.count("peter millar")
     slots = {f["query"]: int(f.get("slots", 1)) for f in fast.VINTED_TEXT_FEEDS}
-    assert sum(slots[q] for q in ("peter millar", "briefcase", "overcoat", "topcoat")) == 9  # 7+1+1 before
+    assert sum(slots[q] for q in ("peter millar", "briefcase", "overcoat", "topcoat")) == 14  # 9 + 5 freed by the bigger brand search
 
 
 # --- review/7: "may have" with a place named is this garment's stain, not a shop disclaimer ---
