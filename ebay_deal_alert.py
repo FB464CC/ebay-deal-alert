@@ -10516,6 +10516,10 @@ def alert_urgency(result):
             return 4, ["scissors"]  # owner 12-21: "theres no zegna tag ... that matters"
         if result.get("vinted_gap_coat") and not result.get("vinted_gap_steal"):
             return 4, ["coat"]  # owner 12-21: only a true steal rings loudest
+        # Outcomes 12-22: 5 of 7 traced buys from 0-review sellers went bad. Still
+        # pings, never blocked; the title already says NEW SELLER / SCAM RISK.
+        if str(result.get("vinted_seller_note") or "").startswith(("SCAM", "new")):
+            return 4, ["warning"]
         return 5, ["fire", "white_check_mark"]
     if result.get("is_ending_soon_auction"):
         return 5, ["alarm_clock", "rotating_light"]
