@@ -870,7 +870,10 @@ def _vinted_resale_minimum(result):
     # hat could ever alert. The 40%-of-resale steal bar still applies.
     if _HAT.search(str((result.get("listing") or {}).get("title") or "")):
         return min(floor, VINTED_HAT_RESALE_FLOOR, VINTED_RESALE_FLOOR_MAX)
-    if result.get("vinted_brand_key") in _VINTED_FULL_FLOOR_BRANDS:
+    # 12-22: the $150 floor is for Brooks Brothers suits. It stopped every coat of theirs
+    # under 40% of its $123 used price, while dearer ones pinged as gap coats.
+    if result.get("vinted_brand_key") in _VINTED_FULL_FLOOR_BRANDS and not _BROOKS_COAT.search(
+            str((result.get("listing") or {}).get("title") or "")):
         return floor
     return min(floor, VINTED_RESALE_FLOOR_MAX)
 
@@ -1582,6 +1585,9 @@ def _vinted_apparel_bar_reason(result, category):
             f"trousers/shorts worth ${resale:g}, under the "
             f"${VINTED_BOTTOMS_MIN_RESALE:g} megasteal bar"
         )
+    brooks = _brooks_coat_reason(result.get("listing") or {}, result.get("vinted_expected_paid"))
+    if brooks:
+        return brooks
     if result.get("deal_rating") not in {"Steal", "Great Deal"} and not (
         result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result)
     ) and not _is_wanted_hickey_suit(result) and not _gamecocks_close(result, resale):
@@ -2062,10 +2068,27 @@ def _suit_size_unstated(listing):
                 and not re.search(r"^\s*(?:xs|s|small|x{2,}l|\dxl)\b", str(listing.get("size") or ""), re.I))
 
 
-# Owner 12-22: he passed on two in one day. In Loro Piana cloth they also come in on
-# the Loro Piana search, so this sits in the check every search shares.
+# Owner 12-22, after passing on two ($43, $53): "its not a *blacklist brooks* its just not the
+# same level as like loro or zegna kiton"; one in Loro Piana cloth "for a steal it could be
+# worth the alert". So a Brooks Brothers coat pings only as a true Steal, on every search.
+VINTED_BROOKS_COAT_SHARE = 0.30
 _BROOKS_COAT = re.compile(r"^(?=.*\bbrooks\s*bro)(?=.*(?:coat|parka)\b)", re.IGNORECASE | re.DOTALL)
-_BROOKS_COAT_OFF = "Brooks Brothers coats are off (owner 12-22)"
+
+
+def _brooks_coat_reason(listing, paid=None):
+    """paid = the landed price; without it the list price plus tax, the least it can cost."""
+    title = str(listing.get("title") or "")
+    if not _BROOKS_COAT.search(title) or _VINTED_SUIT.search(title):
+        return None
+    if paid is None:
+        price = engine._sane_ai_price((listing.get("price") or {}).get("value"))
+        paid = price * (1 + engine.SALES_TAX_RATE) if price else 0
+    used = (VINTED_PRICE_TABLE.get((_lane_brand(title), "overcoat"))
+            or VINTED_PRICE_TABLE[("brooks brothers", "overcoat")])[0]
+    if paid <= used * VINTED_BROOKS_COAT_SHARE:
+        return None
+    return (f"Brooks Brothers coat: ${paid:.0f} all-in is over {VINTED_BROOKS_COAT_SHARE:.0%} of the "
+            f"~${used:g} used ones sell for, Steals only (owner 12-22)")
 
 
 def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False):
@@ -2074,8 +2097,9 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     sized = f"{title} {listing.get('size') or ''}"
     if category in VINTED_OFF_CATEGORIES and not wanted_shoes:
         return f"{category} is off (owner 11-11: office wardrobe only)"
-    if _BROOKS_COAT.search(title) and not _VINTED_SUIT.search(title):
-        return _BROOKS_COAT_OFF
+    brooks = _brooks_coat_reason(listing)
+    if brooks:
+        return brooks
     other_maker = _seller_title_other_maker(listing, brand_key)
     if other_maker:
         return f"seller title names another maker: {other_maker}"
@@ -3600,6 +3624,9 @@ def _gap_coat_reason(result):
         return "gap coat: real AI photo check missing"
     if result.get("counterfeit_suspected") is not False:
         return "gap coat: counterfeit assessment not explicitly clear"
+    brooks = _brooks_coat_reason(listing, result.get("vinted_expected_paid"))
+    if brooks:
+        return brooks
     damage = result.get("damage_found")
     if damage is None or (damage is not False and not result.get("vinted_light_damage")):
         return "gap coat: damage assessment not explicitly clear"
@@ -3711,8 +3738,6 @@ def _lane_reason(listing, search):
         return f"{kind} lane: Armani Exchange/Jeans, not the Armani row"
     if engine.brand_in(title.casefold(), engine.PASS_BRANDS):
         return f"{kind} lane: brand on pass list"
-    if kind == "overcoat" and _BROOKS_COAT.search(title):
-        return _BROOKS_COAT_OFF
     if kind == "overcoat":
         shell = re.sub(r"\b(?:quilt\w*|padded|cotton)\s+(?:lined|lining|liner)\b", " ", title, flags=re.IGNORECASE)
         if _LANE_COAT_NOT.search(shell) or (_LANE_TRENCH.search(title) and not _LANE_WOOL.search(title)):

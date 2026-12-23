@@ -1,4 +1,4 @@
-"""Owner 12-22, "yes to all": Brooks Brothers coats off, cheap plaid coats from top houses,
+"""Owner 12-22, "yes to all": Brooks Brothers coats only as Steals, cheap plaid coats from top houses,
 a missing label photo, the short ping, and one quiet message when Vinted blocks the bot."""
 from unittest import mock
 
@@ -10,21 +10,32 @@ from test_vinted_gap_coat import _coat
 from test_w1223_pings import _lane, _result, _sent
 
 
-@pytest.mark.parametrize("title", [
-    "Brooks Brothers Wool Overcoat 42R", "BrooksBrothers cashmere overcoat 42L",
-    "Brooks Brothers Loro Piana Storm Wool Overcoat 42R"])
-def test_brooks_brothers_coats_are_off(title):
-    assert "Brooks Brothers coats are off" in fast._lane_reason({"title": title, "size": "42R"}, COAT)
+@pytest.mark.parametrize("title, price, pings", [
+    ("Brooks Brothers wool overcoat navy 42R", 50, False),  # the two he passed on
+    ("Brooks Brothers wool overcoat navy 42R", 40, False),
+    ("Brooks Brothers wool overcoat navy 42R", 25, True),   # 30% of ~$123 is $37 all-in
+    ("Brooks Brothers wool overcoat navy 42R", 33, False),  # $37 with tax, over it with shipping
+    ("Brooks Brothers Loro Piana Storm wool overcoat navy 42R", 40, True),  # 30% of ~$170 is $51
+    ("Brooks Brothers Loro Piana Storm wool overcoat navy 42R", 55, False),
+])
+def test_a_brooks_brothers_coat_pings_only_as_a_true_steal(tmp_path, title, price, pings):
+    send, _p, row = _coat(tmp_path, title, price, retail=900, summary="Navy wool overcoat",
+                          brand="Brooks Brothers", confidence="high")
+    assert send.called is pings, row["reason"]
+    if not pings:
+        assert "Brooks Brothers coat" in row["reason"]
 
 
-@pytest.mark.parametrize("title, off", [
-    ("Brooks Brothers Loro Piana BrooksStorm Wool Overcoat Mens 40R Black Italy", True),
-    ("Loro Piana Storm System car coat by Brooks Brothers L", True),
-    ("Brooks Brothers Golden Fleece suit, coat 42R pants 36", False),
-    ("Loro Piana Storm System wool overcoat 42R", False)])
-def test_brooks_brothers_coats_are_off_on_every_search(title, off):
-    reason = fast._menswear_shape_reason({"title": title, "size": "L"}, "loro piana", "other")
-    assert (reason == fast._BROOKS_COAT_OFF) is off
+@pytest.mark.parametrize("title, price, stopped", [
+    ("Brooks Brothers Loro Piana BrooksStorm Wool Overcoat Mens 42R Black Italy", 100, True),
+    ("Loro Piana Storm System car coat by Brooks Brothers L", 100, True),
+    ("Loro Piana Storm System car coat by Brooks Brothers L", 40, False),
+    ("Brooks Brothers Golden Fleece suit, coat 42R pants 36", 100, False),
+    ("Loro Piana Storm System wool overcoat 42R", 100, False)])
+def test_the_brooks_brothers_coat_line_holds_on_every_search(title, price, stopped):
+    reason = fast._menswear_shape_reason(
+        {"title": title, "size": "L", "price": {"value": price}}, "loro piana", "other")
+    assert ("Brooks Brothers coat" in str(reason)) is stopped
 
 
 def test_other_coats_still_pass_the_lane():
