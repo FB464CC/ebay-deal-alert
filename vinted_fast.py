@@ -1877,6 +1877,50 @@ def _her_gift_reason(condition, price, shipping):
     return None
 
 
+# Owner 12-23: one Breville espresso knock box for his girlfriend, "maybe shoot for like $15",
+# "automatic is even better", "temporary". New: $33.99 (Knock Box 10), $89.95 (the automatic
+# one, the Puck Sucker, 58 mm machines only). Turns itself off after "until"; once he has one,
+# set enabled false. ponytail: title and brand tag only, no photo look.
+KNOCK_BOX = dict(engine._CONFIG.get("VINTED_KNOCK_BOX") or {})
+KNOCK_BOX_SEARCH_ID = "vinted-gift-knock-box"
+_KNOCK_BOX_AUTO = re.compile(r"\bpuck\s*-?\s*sucker\b|\bBEA503|\b(?:automatic|electric)\b[^,]*\bknock", re.IGNORECASE)
+_KNOCK_BOX = re.compile(
+    r"\bknock(?:ing)?\s*-?\s*(?:out\s*)?(?:box|bin)\b|\bBEA50[12]|\bBCB100|\bBES001", re.IGNORECASE)
+_KNOCK_BOX_NOT = re.compile(  # another maker's box "for Breville", or a spare part
+    r"\b(?:for|fits?|compatible(?:\s+with)?|works\s+with|like(?!\s+new))\b[^,]{0,25}\bbreville\b"
+    r"|\b(?:adapt[eo]r|parts?|cover|vessel|lid|liner|replacement|(?:knock\s*)?bar\s+only|(?<!knock\s)box\s+only|empty\s+box)\b",
+    re.IGNORECASE)
+
+
+def _knock_box_search(item, today=None):
+    """A synthetic gift search for a real Breville knock box, from any feed."""
+    if not KNOCK_BOX.get("enabled"):
+        return None
+    today = today or datetime.now(ZoneInfo(engine.OWNER_TIMEZONE)).date().isoformat()
+    if today > str(KNOCK_BOX.get("until") or "9999"):
+        return None
+    title = str((marketplaces._vinted_item_to_listing(item) or {}).get("title") or "")
+    if (
+        "breville" not in f"{item.get('brand_title') or ''} {title}".casefold()
+        or not (_KNOCK_BOX.search(title) or _KNOCK_BOX_AUTO.search(title))
+        or _KNOCK_BOX_NOT.search(title)
+    ):
+        return None
+    return {"id": KNOCK_BOX_SEARCH_ID, "query": "breville", "category": "gift", "size": None,
+            "max_price": KNOCK_BOX.get("max_automatic", 45), "profile": "fast"}
+
+
+def _knock_box_reason(title, condition, price, shipping):
+    if not re.match(r"(new|very good|good)", str(condition or "").casefold()):
+        return f"knock box: condition '{condition or '?'}' is below good"
+    auto = _KNOCK_BOX_AUTO.search(title or "")
+    cap = float(KNOCK_BOX.get("max_automatic", 45) if auto else KNOCK_BOX.get("max_manual", 20))
+    all_in = (float(price) * 1.05 + 0.70 + float(shipping)) * (1 + engine.SALES_TAX_RATE)
+    if all_in > cap:
+        return f"knock box: ~${all_in:.0f} all-in is over the ${cap:g} cap"
+    return None
+
+
 def _closet_kind(match):
     kind = re.sub(r"[\s-]", "", match.group(1).casefold())
     return "hat" if kind in {"cap", "beanie"} else kind
@@ -6084,7 +6128,10 @@ class VintedFastLane:
         postage = _listing_shipping(listing)
         her = result.get("search_id") == HER_GIFT_SEARCH_ID
         t3 = result.get("search_id") == T3_GIFT_SEARCH_ID
-        if t3:
+        knock = result.get("search_id") == KNOCK_BOX_SEARCH_ID
+        if knock:
+            reason = _knock_box_reason(title, condition, price, postage)
+        elif t3:
             reason = _t3_gift_reason(title, condition, price, postage)
         elif her:
             reason = _her_gift_reason(condition, price, postage)
@@ -6103,7 +6150,7 @@ class VintedFastLane:
             raise VintedRequestBlocked(status)
         # T3: owner rule "no-review seller = flag, not block"; Vinted holds the
         # payment until she confirms.
-        seller_reason = _seller_trust_reason(stats, strict=not t3)
+        seller_reason = _seller_trust_reason(stats, strict=not (t3 or knock))
         if seller_reason and _member_page_down(stats):
             result["vinted_retry"] = "member page unavailable"
         if seller_reason:
@@ -6111,7 +6158,13 @@ class VintedFastLane:
             return
         all_in = (price * 1.05 + 0.70 + postage) * (1 + engine.SALES_TAX_RATE)
         logger.info("vinted-fast gift alert: $%g %s", price, _item_hash(item_id))
-        if t3:
+        if knock:
+            note = ("The automatic knock box, ~$90 new. Fits only 58 mm Breville machines "
+                    "(Oracle, Dual Boiler)." if _KNOCK_BOX_AUTO.search(title)
+                    else "Breville knock box, ~$34 new.")
+            if not stats.get("feedback_count"):
+                note += " Seller has 0 reviews."
+        elif t3:
             reviews = stats.get("feedback_count")
             note = ("T3 Curl X Christmas watch: true steal (eBay used ~$68, new ~$85). "
                     "Check the barrel is 1.25\" or 1.5\"."
@@ -6286,7 +6339,7 @@ class VintedFastLane:
                 continue
             target = (
                 search if kind == "search"
-                else _her_gift_search(item)
+                else _her_gift_search(item) or _knock_box_search(item)
                 or self._route(item, None if kind == "brands" else search["query"])
             )
             if target is None or _lane_kind(target.get("id")):
@@ -8180,7 +8233,7 @@ class VintedFastLane:
                     for item in new_items + retry_items:
                         target = (
                             search if kind == "search"
-                            else _her_gift_search(item)
+                            else _her_gift_search(item) or _knock_box_search(item)
                             or self._route(item, None if kind == "brands" else search["query"])
                         )
                         if target is None:

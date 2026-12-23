@@ -57,7 +57,7 @@ def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest()
     schedule = fast.build_feed_schedule(text_feeds=lane_feeds)
     texts = [f["query"] for kind, f in schedule if kind == "text"]
     turns = {q: texts.count(q) for q in texts}
-    shared = {"barbour", "allen edmonds", "alden", "common projects", "tissot"}
+    shared = {"barbour", "allen edmonds", "alden", "common projects", "tissot"} | ({"breville"} & set(turns))
     assert {turns[q] for q in shared} == {1}
     cycles = turns["peter millar"]
     assert cycles == len(shared)

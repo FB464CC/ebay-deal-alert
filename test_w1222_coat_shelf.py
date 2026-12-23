@@ -21,7 +21,8 @@ def _coat(price, tag="Barneys Originals", title="Barneys New York_ Men's Overcoa
 
 def test_the_coat_shelf_takes_turns_with_the_sweater_shelf():
     ids = [f["id"] for kind, f in fast.build_feed_schedule() if kind == "brands"]
-    assert ids.count("feed-coat-shelf") == ids.count("feed-shelf") == 8
+    counts = ids.count("feed-coat-shelf"), ids.count("feed-shelf")
+    assert min(counts) >= 8 and max(counts) - min(counts) <= 1  # an odd turn while a gift feed runs
     feed = next(f for _k, f in fast.build_feed_schedule() if f["id"] == "feed-coat-shelf")
     assert feed["catalog"] == 2533 and feed["max_price"] == fast.VINTED_COAT_OWNER_MAX
     assert len(set(feed["brand_ids"])) == 15

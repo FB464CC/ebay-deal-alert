@@ -5304,6 +5304,7 @@
   "EBAY_TOP5_AI_BUDGET_USD": 2.0,
   "EBAY_TOP5_FAKE_PRICE_FLOORS": {"loro piana": 25, "brunello cucinelli": 25, "kiton": 25, "brioni": 20, "zegna": 15},
   "VINTED_GIFTS_PAUSED": true,
+  "VINTED_KNOCK_BOX": {"enabled": true, "max_manual": 20, "max_automatic": 45, "until": "2027-01-31"},
   "VINTED_HER_GIFT": {"enabled": false, "max_price": 100, "brands": ["brunello cucinelli", "loro piana"]},
   "VINTED_RESALE_FLOOR_MAX": 30,
   "VINTED_FAST_POLL_SECONDS": 1.0,
@@ -5346,6 +5347,7 @@
     {"query": "hermes tie", "max_price": 40},
     {"query": "alden", "max_price": 200, "background": true, "category": "backup"},
     {"query": "allen edmonds", "max_price": 120, "background": true, "category": "backup"},
+    {"query": "breville", "max_price": 45, "background": true, "category": "gift"},
     {"query": "briefcase", "max_price": null, "slots": 5},
     {"query": "topcoat", "max_price": null, "slots": 2},
     {"query": "overcoat", "max_price": null, "slots": 6}
