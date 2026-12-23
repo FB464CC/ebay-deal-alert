@@ -65,4 +65,6 @@ def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest()
     # Kept at full pace: $250-$400 watches, "Hamilton Watch" and ties sit outside the brand search.
     assert all(turns[q] == cycles for q in ("seiko", "longines", "hamilton watch", "hermes tie"))
     assert len(texts) == 63 * cycles  # the same turns a cycle as before
-    assert sum(f["id"] == "feed-shelf" for kind, f in schedule if kind == "brands") == cycles
+    # 12-22: the sweater and coat shelves take turns in the one shelf slot.
+    shelves = [f["id"] for kind, f in schedule if kind == "brands" and f["id"] != "feed-brands"]
+    assert len(shelves) == cycles and set(shelves) == {"feed-shelf", "feed-coat-shelf"}

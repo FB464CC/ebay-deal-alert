@@ -5317,6 +5317,7 @@
   "VINTED_OFFER_MIN_LIST_TOPS": 20,
   "VINTED_TEXT_SLOTS_PER_BRAND": 2,
   "VINTED_SHELF_FEED": {"brand_ids": [174480, 203598, 219848, 103740, 414476, 360098, 2847834], "catalog": 79, "max_price": 100},
+  "VINTED_COAT_SHELF_FEED": {"brand_ids": [174480, 203598, 219848, 103740, 414476, 360098, 469314, 238464, 154396, 4559, 2847834, 214728, 129238, 234708, 15430438], "catalog": 2533, "max_price": 175},
   "VINTED_TEXT_FEEDS": [
     {"query": "zegna", "max_price": 235, "slots": 6},
     {"query": "loro piana", "max_price": 475, "slots": 9},

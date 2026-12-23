@@ -51,6 +51,8 @@ VINTED_BRAND_FEED_TAGS = frozenset({
     # 12-21: owner wanted these at ~3 s too; one search holds them all (live probe).
     "barbour", "allen edmonds", "alden", "common projects", "maison margiela", "hermès",
     "seiko", "tissot", "hamilton", "longines",
+    # Coat shelf only (12-22).
+    "barneys new york", "barneys originals", "aquascutum", "christian dior",
 })
 # Tags with one saved search, shoes only. The tag alone routes the row, as in the
 # text feeds: "Allen Edmonds Park Avenue 12" never says "shoe".
@@ -58,6 +60,10 @@ VINTED_SHOE_ONLY_TAGS = frozenset({"allen edmonds", "alden", "common projects"})
 # Sweaters only, top houses, low cap: 96 rows reach back weeks, so a price cut
 # on an old listing is seen. One read per cycle.
 VINTED_SHELF_FEED = engine._CONFIG.get("VINTED_SHELF_FEED")
+# Men's overcoats by the top coat makers up to his $175. 12-22: the whole shelf is 47
+# rows, so one 96-row read sees every price cut. The word feeds hold 24 rows (hours):
+# a Barneys coat judged at $100 on 12-15 was cut to $23 and never looked at again.
+VINTED_COAT_SHELF_FEED = engine._CONFIG.get("VINTED_COAT_SHELF_FEED")
 VINTED_ROW_PRICES_MAX = 40000
 VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # Owner 12-15: overcoat/topcoat and leather work-bag lanes. Fast-lane only, so
@@ -2758,7 +2764,11 @@ def _weighted_order(texts, text_feeds):
 def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, brand_slots=None):
     """Brand feed, then a run of text feeds. An explicit brand_slots gives the
     old k-brand-reads-per-text rotation (the fallback after a text 429)."""
-    shelf = VINTED_SHELF_FEED if brand_ids is None and brand_slots is None else None
+    shelves = [
+        ("brands", {"id": feed_id, **feed})
+        for feed_id, feed in (("feed-shelf", VINTED_SHELF_FEED), ("feed-coat-shelf", VINTED_COAT_SHELF_FEED))
+        if feed and brand_ids is None and brand_slots is None
+    ]
     brand_ids = VINTED_BRAND_FEED_IDS if brand_ids is None else brand_ids
     text_feeds = VINTED_TEXT_FEEDS if text_feeds is None else text_feeds
     brand_max_price = VINTED_BRAND_FEED_MAX_PRICE if brand_max_price is None else brand_max_price
@@ -2788,15 +2798,14 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
         cycle = len(texts) // len(background)
         order = []
         for start in range(0, len(texts), cycle):
-            order += _weighted_order(texts[start:start + cycle - 1],
-                                     text_feeds[start:start + cycle - 1])
-            order.append(texts[start + cycle - 1])
-            if shelf:  # every cycle, however many feeds share the background slot
-                order.append(("brands", {"id": "feed-shelf", **shelf}))
+            turns = _weighted_order(texts[start:start + cycle - 1],
+                                    text_feeds[start:start + cycle - 1])
+            turns.append(texts[start + cycle - 1])
+            # One shelf read a cycle, sweaters and coats in turn (~3 min each), so
+            # the house feeds keep their pace. A price cut there is on an old listing.
+            order += turns + shelves[start // cycle % 2:][:1]
     else:
-        order = _weighted_order(texts, text_feeds)
-        if shelf:
-            order.append(("brands", {"id": "feed-shelf", **shelf}))
+        order = _weighted_order(texts, text_feeds) + shelves
     schedule = []
     slots = VINTED_BRAND_SLOTS_PER_TEXT if brand_slots is None else brand_slots
     run = VINTED_TEXT_SLOTS_PER_BRAND if brand_slots is None else 1
@@ -6208,7 +6217,7 @@ class VintedFastLane:
                 logger.warning("vinted-fast brand filter ignored by Vinted; back to the web page this run")
                 self._fresh_reads = False
                 return status, None
-            if feed.get("id") != "feed-shelf":
+            if feed.get("id") not in {"feed-shelf", "feed-coat-shelf"}:
                 self._update_alert_watch(items)
             return status, items
         self._last_brand_web = True
@@ -6258,7 +6267,7 @@ class VintedFastLane:
         items = parse_web_catalog_items(body)
         if items is None:
             logger.warning("vinted-fast brand feed page had no item payload")
-        elif feed.get("id") != "feed-shelf":
+        elif feed.get("id") not in {"feed-shelf", "feed-coat-shelf"}:
             self._update_alert_watch(items)
         return status, items
 
