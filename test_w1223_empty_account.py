@@ -14,6 +14,7 @@ def _fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "DB_PATH", str(tmp_path / "seen.db"))
     monkeypatch.setattr(engine, "_AI_ACCOUNT_EMPTY_NOTICED", set())
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
 
 def _response(status):

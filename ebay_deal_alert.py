@@ -689,6 +689,12 @@ DEEPSEEK_VISION_TIMEOUT_SECONDS = float(
     _CONFIG.get("DEEPSEEK_VISION_TIMEOUT_SECONDS", 30)
 )
 DEEPSEEK_MODEL = _CONFIG.get("DEEPSEEK_MODEL", "deepseek-v4-flash-vision-exp")
+# Owner 12-23: the DeepSeek account is empty, so the text checks run on OpenRouter.
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+# The second one answers when the first is down.
+OPENROUTER_TEXT_MODELS = _CONFIG.get(
+    "OPENROUTER_TEXT_MODELS", ["google/gemini-2.5-flash-lite", "deepseek/deepseek-v4-flash"]
+)
 DEEPSEEK_BASE_URL = _CONFIG.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 # Paid-provider safety valve. Per-run call caps are throughput controls, not
 # spend controls: at a five-minute cadence even a cheap fallback can run tens
@@ -7599,8 +7605,8 @@ def _deepseek_peak_cost_from_usage(usage):
 _AI_ACCOUNT_EMPTY = {
     "DeepSeek": "It is only the backup AI, so pings keep coming, but eBay listings can be missed "
                 "when Google's AI fails.",
-    "OpenRouter": "It does the first Vinted photo check, so pings can be late or missed until it "
-                  "is topped up.",
+    "OpenRouter": "It does the first Vinted photo check and the last whole-item check, so pings "
+                  "can be late or missed until it is topped up.",
 }
 _AI_ACCOUNT_EMPTY_NOTICED = set()
 
@@ -7664,7 +7670,41 @@ def _call_deepseek_json(prompt, images, timeout=30):
     return _load_ai_json(text or "")
 
 
+def _call_openrouter_text_json(prompt, timeout=15, models=None):
+    """The text-only checks on the account that pays for the Vinted photo checks.
+    Same monthly budget as every paid call; None when the budget is used up."""
+    if not _reserve_paid_ai_spend(AI_PAID_TEXT_RESERVATION_USD, kind="text"):
+        return None
+    models = models or OPENROUTER_TEXT_MODELS
+    resp = requests.post(
+        OPENROUTER_CHAT_URL,
+        headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY'].strip()}"},
+        json={
+            "models": models,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "reasoning": {"enabled": False},
+            "max_tokens": DEEPSEEK_TEXT_MAX_OUTPUT_TOKENS,
+            "temperature": 0,
+        },
+        timeout=timeout,
+    )
+    _notice_ai_account_empty(resp, "OpenRouter")
+    if resp.status_code in (400, 404) and len(models) > 1:
+        # One retired model id refuses the whole request (seen live 12-23), unbilled.
+        _settle_paid_ai_spend(AI_PAID_TEXT_RESERVATION_USD, 0.0)
+        return _call_openrouter_text_json(prompt, timeout, models[1:])
+    resp.raise_for_status()
+    payload = resp.json()
+    cost = (payload.get("usage") or {}).get("cost")
+    if _finite_number(cost) and cost >= 0:
+        _settle_paid_ai_spend(AI_PAID_TEXT_RESERVATION_USD, float(cost))
+    return _load_ai_json(payload["choices"][0]["message"]["content"] or "")
+
+
 def _call_deepseek_text_json(prompt, timeout=15):
+    if str(os.environ.get("OPENROUTER_API_KEY") or "").strip():
+        return _call_openrouter_text_json(prompt, timeout)
     # Text-only sibling of _call_deepseek_json: same constants, same
     # OpenAI-compatible /chat/completions JSON-mode pattern, but no images.
     # Used by _deepseek_alert_sanity_check() so the final pre-alert pass
@@ -7762,7 +7802,11 @@ def _deepseek_alert_sanity_check(
     else:
         completeness_rule = (
             "is_complete_item is true only if this listing is a whole, complete, "
-            "wearable/usable item. "
+            "wearable/usable item. A blazer, sport coat, coat or shirt sold by itself is "
+            "complete; only a jacket or trousers the listing says came from a SUIT is half "
+            "of a pair. Clothing made for women is a gender mismatch. A short title, or one "
+            "naming only the brand, is not evidence of anything: go by the photo summary, and "
+            "when nothing says it is a part, answer complete. "
         )
     prompt = (
         "You are the final sanity filter for a deal bot. The vision AI photo check "
@@ -7798,11 +7842,11 @@ def _deepseek_alert_sanity_check(
         else:
             data = text_call(prompt, timeout=call_timeout)
     except Exception as exc:
-        logger.warning("DeepSeek sanity check failed (%s); failing open", exc)
+        logger.warning("sanity check failed (%s); failing open", exc)
         return {"is_complete_item": True, "is_part_or_accessory": False,
                 "reason": "sanity check failed, failing open"}
     if not isinstance(data, dict):
-        logger.warning("DeepSeek sanity check returned no usable result; failing open")
+        logger.warning("sanity check returned no usable result; failing open")
         return {"is_complete_item": True, "is_part_or_accessory": False,
                 "reason": "sanity check returned no usable result, failing open"}
     # A missing/null field is NOT evidence of junk - only an explicit false

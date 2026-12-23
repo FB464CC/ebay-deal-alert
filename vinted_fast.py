@@ -2728,6 +2728,7 @@ _SKIP_WORDS = tuple((re.compile(pattern, re.IGNORECASE | re.DOTALL), words) for 
     (r"^(?:deal_rating|rated) '([^']+)'.*$", r"at this price it is only a \1, not a steal"),
     (r"^expected paid \$(\d+)[\d.]* exceeds (\d+%) of conservative \$(\d+)[\d.]* resale$",
      r"price too high: ~$\1 all-in is over \2 of its ~$\3 used value"),
+    (r"^DeepSeek sanity check: ", "not the whole item: "),
     (r"^AI resale \$(\d+)[\d.]* below .*$", r"worth only ~$\1 used"),
     (r"^AI price (?:estimate )?confidence .*$", "the AI could not put a price on it"),
     (r"^AI photo check found damage or unwanted logo: ", "damage or a logo in the photos: "),
