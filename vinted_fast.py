@@ -4459,6 +4459,13 @@ def _title_flags(result):
     )))
 
 
+def _ask_for_label(result):
+    return not _label_cut(result) and bool(result.get("vinted_no_label_note") or (
+        result.get("vinted_strong_checked") is True
+        and result.get("vinted_strong_brand_label_visible_and_consistent") is False
+    ))
+
+
 def _owner_notes(result):
     """Owner 11-20: things that used to block and now ride along as notes."""
     listing = result.get("listing") or {}
@@ -4481,10 +4488,7 @@ def _owner_notes(result):
         notes.append("MAKER LABEL CUT OUT: can't prove the brand, valued at half")
     elif _seller_unsure(result):
         notes.append("SELLER ISN'T SURE OF THE BRAND: valued at half")
-    if not _label_cut(result) and (result.get("vinted_no_label_note") or (
-        result.get("vinted_strong_checked") is True
-        and result.get("vinted_strong_brand_label_visible_and_consistent") is False
-    )):
+    if _ask_for_label(result):
         notes.append("no brand label in photos: ask the seller for a photo of it")
     grade = result.get("vinted_strong_condition_grade")
     if grade in {"fair", "poor"}:
@@ -4507,30 +4511,45 @@ def _resale_basis(result):
         f" (its two looks disagree: ${max(looks):g} and ${min(looks):g})"
         if len(looks) == 2 and max(looks) >= 2 * min(looks) else ""
     )
+    if result.get("vinted_label_cut") or result.get("vinted_seller_unsure"):
+        return "half of what it sells for with a sure brand"
     if not result.get("vinted_price_table"):
         return "AI estimate" + split
     shown = engine._sane_ai_price(result.get("vinted_conservative_resale_value"))
     row = _price_table_row(result, str(result.get("vinted_ai_summary") or ""))
-    if shown is None or row is None or shown >= row[0] or (
-        result.get("vinted_label_cut") or result.get("vinted_seller_unsure")
-    ):
+    if shown is None or row is None or shown >= row[0]:
         return "real sold prices"
     return f"AI estimate, sold-price table says ${row[0]:g}" + split
 
 
+# A reason passes only when nothing is left of it after the words a missing label photo needs.
+# A list of fake signs always misses one ("the crest is uneven", "only a Kirkland care tag").
+_LABEL_WORD = r"(?:labels?|tags?)"
 _LABEL_NOT_SHOWN = re.compile(
-    r"\bno\b[^.;]{0,40}\b(?:labels?|tags?)\b[^.;]{0,30}\b(?:visible|shown|pictured|photographed|readable|provided)\b"
-    r"|\b(?:labels?|tags?)\b[^.;]{0,30}\b(?:not|isn'?t|aren'?t|never)\b[^.;]{0,20}"
-    r"\b(?:visible|shown|pictured|photographed|provided)\b"
-    r"|\b(?:insufficient|not\s+enough|too\s+few|only\s+one)\s+(?:photos?|images?|pictures?)\b",
+    r"\b(?:no|not|none|never|without|absence|lack|missing|insufficient|cannot|too\s+few|only\s+one)\b|n['’]t\b",
     re.IGNORECASE)
-# Anything the look says it SAW wrong. "Care tag does not state Zegna" and "generic tag" are
-# signs too: that tag was photographed (the $9 Zegna leather jacket of 12-22).
-_FAKE_SIGN = re.compile(
-    r"\b(?:font\w*|stitch\w*|embroider\w*|sloppy|hardware|inconsisten\w*|mismatch\w*|generic|unbranded|lack\w*|fake"
-    r"|replica|knock\W?off|counterfeit\w*|typo\w*|misspel\w*|unusual|suspicio\w*|suggest\w*|resembl\w*|differ\w*|wrong"
-    r"|pric\w+|stock|cheap|poor\w*|quality|logo\w*|another|other\s+(?:maker|brand)|state[sd]?|claims?|false\w*|cut|removed"
-    r"|missing|but|however|although)\b", re.IGNORECASE)
+_LABEL_KIND = re.compile(
+    rf"\b(?:(?:brand|maker|neck|collar|care|size|interior|inside|inner)(?:\s*(?:,|/|and|or)\s*|\s+))+(?={_LABEL_WORD}\b)",
+    re.IGNORECASE)
+_LABEL_SEEN = re.compile(  # it was photographed, and something about it is off
+    rf"\bnot\s+(?:an?|the)\b|\b(?:the|this|that)\s+(?:visible|shown|pictured)\b"
+    rf"|\b{_LABEL_WORD}\s+(?:shown|visible|pictured|photographed)\s+(?:is|are|does|do)\b"
+    rf"|\b{_LABEL_WORD}\s+(?:does|do|did|is\s+without)\b"
+    rf"|\b(?:no|without|lack\s+of)\s+(?:visible\s+|clear\s+)?(?:brand|maker|branding|markers|logo)\b"
+    rf"|(?:^|[.;,]|\bonly)\s*(?:(?!\b(?:no|none|not|without|lack|absence|any)\b)[^.;,])*\b{_LABEL_WORD}\s+(?:is|are)?\s*"
+    rf"(?:clearly\s+)?(?:visible|shown|pictured|photographed|seen|provided)\b"
+    rf"|\b{_LABEL_WORD}\s+(?:is|are)\s+missing\b|\bmissing\s+(?:an?\s+|the\s+|any\s+)?{_LABEL_WORD}\b",
+    re.IGNORECASE)
+_LABEL_PLAIN_WORDS = frozenset("""
+    a an and any are be because been by can cannot clear clearly close-up confirm confirmed determine did do does
+    for from front few garment have has i icon image images impossible in include included including insufficient is
+    isn aren doesn don didn wasn weren isn't it item label labels lack listing logo making markers missing no none
+    not of one only or photo photograph photographed photographs photos picture pictured pictures prevent preventing
+    prevents provide provided provides seen show showing shown shows so absence t tag tags that the there therefore
+    these this to too unable unverified verification verified verify visible was were which without authenticate
+    authenticity construction brand maker branding seller's enough never claimed listed
+    shirt sweater polo coat tie jacket suit belt pullover
+""".split())
 
 
 def _only_label_unphotographed(result):
@@ -4539,9 +4558,8 @@ def _only_label_unphotographed(result):
     price = engine._sane_ai_price(
         ((result.get("listing") or {}).get("price") or {}).get("value") or result.get("item_price"))
     reason = str(result.get("vinted_strong_counterfeit_reason") or "")
-    sentences = [s for s in re.split(r"[.;]\s*", reason) if s.strip()]
     if (
-        price is None or price > VINTED_NO_LABEL_NOTE_MAX_LIST or not sentences
+        price is None or price > VINTED_NO_LABEL_NOTE_MAX_LIST or not reason.strip()
         or result.get("vinted_strong_counterfeit_indicators") is not True
         or result.get("vinted_strong_brand_label_visible_and_consistent") is not False
         or result.get("vinted_strong_label_other_brand") is True
@@ -4549,7 +4567,20 @@ def _only_label_unphotographed(result):
         or str(result.get("vinted_seller_note") or "").startswith("SCAM")
     ):
         return False
-    return all(_LABEL_NOT_SHOWN.search(s) and not _FAKE_SIGN.search(s) for s in sentences)
+    # The house's name counts only right before "label", "tag" or "brand".
+    house = "|".join(re.escape(w) for w in re.findall(
+        r"\w{3,}", f"{result.get('vinted_brand') or ''} {result.get('vinted_brand_key') or ''}"))
+    text = re.sub(rf"\b(?:(?:{house})\s+)+(?=(?:brand|{_LABEL_WORD})\b)", "", reason, flags=re.I) if house else reason
+    text = re.sub(r"\b(?:the\s+)?seller\s+(?:did\s+not|didn['’]t|has\s+not|does\s+not)\s+(?:include|provide|show)\b",
+                  "no photo:", text, flags=re.I)
+    if house:
+        text = re.sub(rf"\b(confirm|verify)\s+(?:the\s+)?(?:{house})\b", r"\1", text, flags=re.I)
+    text = _LABEL_KIND.sub("", text)
+    return bool(
+        _LABEL_NOT_SHOWN.search(text) and re.search(rf"\b(?:{_LABEL_WORD}|photos?|images?|pictures?)\b", text, re.I)
+        and not _LABEL_SEEN.search(text)
+        and all(w in _LABEL_PLAIN_WORDS for w in re.findall(r"[^\W_]+(?:-[^\W_]+)*", text.casefold()))
+    )
 
 
 def _alert_details(result):
@@ -5866,7 +5897,7 @@ class VintedFastLane:
             + (f" {_title_flags(result)}" if _title_flags(result) else "") + f": {title[:40]}",
             f"{how}\n~${view['price']:.0f} all-in "
             f"(ship ${_listing_shipping(listing):.2f}), resale "
-            f"~${view['vinted_conservative_resale_value']:.0f} ({_resale_basis(result)}). {title}\n"
+            f"~${view['vinted_conservative_resale_value']:.0f} ({_resale_basis(view)}). {title}\n"
             "Not a steal at list. If they accept or counter, nothing is charged "
             "until you press Buy now."
             # The view, so "over your $175 max" is about the price asked, not list.
@@ -7218,13 +7249,15 @@ class VintedFastLane:
             paused = sum(min(at + delay, clock) - max(at, clock - 3600) for at, delay in self._pauses)
             if paused < VINTED_BLOCKED_NOTICE_SECONDS or self.dry_run:
                 return
-            day = (now or datetime.now(ZoneInfo(engine.OWNER_TIMEZONE))).date().isoformat()
-            if state.get("blocked_notice_sent") == day:
+            # A time, not a date: one block over midnight sent it at 11 PM and again at 12 AM.
+            at, last = now or datetime.now(timezone.utc), state.get("blocked_notice_sent")
+            if last and at - datetime.fromisoformat(last) < timedelta(hours=24):
                 return
+            sent = at.isoformat()
             with self._state_lock:
-                state["blocked_notice_sent"] = day
+                state["blocked_notice_sent"] = sent
                 durable = _load_state(self.state_path)
-                durable["blocked_notice_sent"] = day
+                durable["blocked_notice_sent"] = sent
                 _save_state(self.state_path, durable)
             self._blocked_notice = _in_background(
                 self._ntfy, "Vinted is blocking the bot",
@@ -7980,13 +8013,20 @@ class VintedFastLane:
             return
         result["listing_age_note"] = "\n".join(filter(None, (
             self._age_line(listing.get("itemId")),
-            _ship_note(listing),
+            # The apparel ping says it on its first line: five lines at most.
+            None if result.get("vinted_strict_apparel") else _ship_note(listing),
             NEW_WATCH_SELLER_NOTE if result.get("vinted_new_seller") else None,
         )))
         self._followed_up.add(listing.get("itemId"))
         result["vinted_fit_line"] = _fit_line(result)
         result["vinted_alert_details"] = _alert_details(result)
         result["vinted_resale_basis"] = _resale_basis(result)
+        result["vinted_ask_for_label"] = _ask_for_label(result)
+        # shipping_cost also holds Vinted's buyer fee: "$1.05 ship" on a $7 shirt that ships free.
+        ship = _listing_shipping(listing)
+        result["vinted_ship_words"] = (
+            f"~${ship:.2f} guessed ship" if _ship_note(listing)
+            else f"${ship:.2f} ship" if ship else "free ship")
         try:
             engine.send_alert(result, feedback_item_id=item_id)
         except Exception as exc:

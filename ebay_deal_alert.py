@@ -10875,6 +10875,8 @@ def send_alert(result, *, feedback_item_id=None):
                 negotiation_line = "SCAM RISK: check the seller before you pay."
             elif result.get("vinted_over_owner_max"):
                 negotiation_line = "Over your $175 max. No rush."
+            elif result.get("vinted_ask_for_label"):
+                negotiation_line = "Ask the seller for a photo of the brand label before you buy."
             else:
                 negotiation_line = "Buy now at list. An offer risks losing it."
     # Audit 12-21: the bar judges the mean of the two looks, but the title and the
@@ -10898,7 +10900,7 @@ def send_alert(result, *, feedback_item_id=None):
         cost = f"~${_money_without_noise(vinted_expected)} all-in"
         if item_price is not None and shipping_cost is not None:
             ship = f"${_money_without_noise(shipping_cost)} ship" if shipping_cost else "free ship"
-            cost += f" (${_money_without_noise(item_price)} + {ship} + fees)"
+            cost += f" (${_money_without_noise(item_price)} + {result.get('vinted_ship_words') or ship} + fees)"
         gap_pct = result.get("vinted_gap_off_retail_pct")
         if result.get("vinted_gap_coat"):
             # Owner 12-21: gap coats are ranked by % off new; resale is context.
