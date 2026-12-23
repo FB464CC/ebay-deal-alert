@@ -28,7 +28,6 @@ def test_every_line_of_the_ping_rates_the_price_on_one_resale_number(first, mean
         engine.send_alert(result)
     title, body = mirror.call_args.args[:2]
     assert title.startswith(word + " ")
-    assert body.startswith(word + ": ")
-    assert f"resale ~${first}" not in body
-    assert f"\n{word.title()} (" in body
+    assert body.startswith(f"{result['vinted_conservative_discount_pct']}% off: ")
+    assert f"sells used ~${mean:g}"[:15] in body and f"~${first}" not in body
     assert result["deal_rating"] == rating  # the log keeps the first look's own rating

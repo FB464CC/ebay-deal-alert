@@ -10871,13 +10871,12 @@ def send_alert(result, *, feedback_item_id=None):
         expected_paid = result.get("vinted_expected_paid")
         if expected_paid is not None:
             # Audit 12-23: a SCAM RISK or over-his-max ping still said "Buy now at list".
-            all_in = f"~${_money_without_noise(expected_paid)} all-in"
             if str(result.get("vinted_seller_note") or "").startswith("SCAM"):
-                negotiation_line = f"SCAM RISK: check the seller before you pay. {all_in} at list."
+                negotiation_line = "SCAM RISK: check the seller before you pay."
             elif result.get("vinted_over_owner_max"):
-                negotiation_line = f"Over your $175 max: {all_in} at list. No rush."
+                negotiation_line = "Over your $175 max. No rush."
             else:
-                negotiation_line = f"Buy now at list, {all_in}. An offer risks losing it."
+                negotiation_line = "Buy now at list. An offer risks losing it."
     # Audit 12-21: the bar judges the mean of the two looks, but the title and the
     # last lines still showed the first look's rating and resale ("STEAL" at 60%).
     shown_rating = result.get("deal_rating")
@@ -10891,52 +10890,50 @@ def send_alert(result, *, feedback_item_id=None):
             shown_rating, shown_pct = mean_rating, mean_pct
             shown_resale = result["vinted_conservative_resale_value"]
     if result.get("vinted_strict_apparel"):
-        vinted_brand = "" if result.get("vinted_brand_unnamed") else (
-            result.get("vinted_brand") or "Unknown brand")
-        vinted_item = result.get("vinted_alert_item") or title or "item"
-        vinted_resale = result.get("vinted_conservative_resale_value")
-        vinted_pct = result.get("vinted_conservative_discount_pct")
+        # Owner 12-22: five short lines instead of nine; the title above already
+        # carries the rating, brand, price, size and name.
         vinted_expected = result.get("vinted_expected_paid")
         if vinted_expected is None:
             vinted_expected = price
+        cost = f"~${_money_without_noise(vinted_expected)} all-in"
+        if item_price is not None and shipping_cost is not None:
+            ship = f"${_money_without_noise(shipping_cost)} ship" if shipping_cost else "free ship"
+            cost += f" (${_money_without_noise(item_price)} + {ship} + fees)"
         gap_pct = result.get("vinted_gap_off_retail_pct")
         if result.get("vinted_gap_coat"):
             # Owner 12-21: gap coats are ranked by % off new; resale is context.
             # 12-21: real store and sold prices where we have them, a guess called a guess.
             retail_source = result.get("vinted_gap_retail_source") or "AI guess"
             sold = result.get("vinted_gap_used")
-            shown_resale = sold or result.get("estimated_resale_value")
-            used = _format_estimated_usd(shown_resale)
+            used = _format_estimated_usd(sold or result.get("estimated_resale_value"))
             message = (
-                f"GAP COAT, {'' if retail_source == 'store price' else '~'}{gap_pct}% off new: {vinted_item} - "
-                f"~${_money_without_noise(vinted_expected)} all-in vs "
-                f"~${_money_without_noise(result.get('vinted_gap_retail'))} new"
-                + f" ({retail_source})"
-                + (f", used ones sell ~${used}" + (" (eBay sold)" if sold else " (AI guess)") if used else "")
+                f"{'' if retail_source == 'store price' else '~'}{gap_pct}% off new: {cost}, "
+                f"new ~${_money_without_noise(result.get('vinted_gap_retail'))} ({retail_source})"
+                + (f", sells used ~${used} ({'eBay sold' if sold else 'AI guess'})" if used else "")
             )
         else:
+            basis = result.get("vinted_resale_basis")
+            retail = _format_estimated_usd(result.get("estimated_retail_price"))
             message = (
-                f"{str(shown_rating or 'DEAL').upper()}: {f'{vinted_brand} {vinted_item}'.strip()} - "
-                f"~${_money_without_noise(vinted_expected)} all-in vs "
-                f"~${_money_without_noise(vinted_resale)} resale "
-                f"({vinted_pct}% off)"
+                f"{result.get('vinted_conservative_discount_pct')}% off: {cost}, sells used "
+                f"~${_money_without_noise(result.get('vinted_conservative_resale_value'))}"
+                + (f" ({basis})" if basis else "") + (f", new ~${retail}" if retail else "")
             )
         if result.get("vinted_fit_line"):
             message += f"\n{result['vinted_fit_line']}"
         if negotiation_line:
             message += f"\n{negotiation_line}"
-        message += f"\n[{source}] {price_line} - {title}"
-        condition = result.get("vinted_strong_condition_grade") or "unknown"
-        size_on_tag = result.get("vinted_strong_size_on_tag") or "not readable"
-        message += f"\ncondition: {condition} | size on tag: {size_on_tag}"
-        # Audit 12-23: no reason read "premium evidence confirmed", and half the real
-        # ones say "standard ... rather than premium".
-        if result.get("vinted_strong_premium_reason"):
-            message += f"\npiece: {result['vinted_strong_premium_reason']}"
+        tag, listed = result.get("vinted_strong_size_on_tag"), listing.get("size")
+        message += "\n" + " | ".join(filter(None, (
+            (f"Tag says {tag}" if tag else "No size tag readable") + (f", listed {listed}" if listed else ""),
+            result.get("vinted_strong_condition_grade") or None,
+            result.get("vinted_alert_details"),
+        )))
     elif negotiation_line:
         message += f"\n{negotiation_line}"
-    if result.get("vinted_alert_details"):
-        message += f"\n{result['vinted_alert_details']}"
+    if result.get("vinted_alert_details") and not result.get("vinted_strict_apparel"):
+        basis = result.get("vinted_resale_basis")
+        message += f"\n{result['vinted_alert_details']}" + (f" | resale: {basis}" if basis else "")
     if result.get("golf_delivery_path") == "catalog-steal":
         ratio = result.get("golf_steal_ratio")
         off_pct = round((1 - float(ratio)) * 100) if _finite_number(ratio) else 0
@@ -11051,7 +11048,7 @@ def send_alert(result, *, feedback_item_id=None):
         )
 
     deal_rating = shown_rating
-    if deal_rating and not is_golf and not result.get("vinted_gap_coat"):
+    if deal_rating and not is_golf and not result.get("vinted_strict_apparel"):
         message += f"\n{deal_rating}"
         discount_pct = shown_pct
         if discount_pct is not None:
@@ -11133,6 +11130,9 @@ def send_alert(result, *, feedback_item_id=None):
                 f"\ntypical used price ~${resale_str} (AI estimate) "
                 f"vs asking ${asking_str}"
             )
+    elif result.get("vinted_strict_apparel"):
+        if len(title) > 50:  # the alert title cuts it there
+            message += f"\n{title}"
     elif retail_str or resale_str:
         parts = []
         if retail_str:

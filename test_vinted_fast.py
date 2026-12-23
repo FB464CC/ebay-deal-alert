@@ -3602,13 +3602,11 @@ def test_vinted_apparel_alert_starts_with_required_strict_summary(monkeypatch):
         engine.send_alert(result)
     message = post.call_args.kwargs["data"].decode("utf-8")
     lines = message.splitlines()
-    assert lines[0] == (
-        "STEAL: Peter Millar Crown Crafted Cashmere Quarter Zip - "
-        "~$19.44 all-in vs ~$110 resale (88% off)"
-    )
-    assert lines[1] == "Buy now at list, ~$19.44 all-in. An offer risks losing it."
-    assert "condition: excellent | size on tag: L" in message
-    assert "piece: Crown Crafted cashmere tag is visible" in message
+    # Owner 12-22: a shorter ping, nine lines down to five at most.
+    assert lines[0] == "88% off: ~$19.44 all-in ($18 + free ship + fees), sells used ~$110"
+    assert lines[1] == "Buy now at list. An offer risks losing it."
+    assert lines[2].startswith("Tag says L") and "| excellent" in lines[2]
+    assert len(lines) == 3
 
 
 def test_web_catalog_items_parse_route_and_brand_title(tmp_path):
@@ -4393,24 +4391,24 @@ def test_alert_details_line_names_seller_size_fabric_and_resale_basis():
         "vinted_price_table": True,
     }
     assert fast._alert_details(result) == (
-        "listed size L | seller 4.9/5 (12 reviews) | tag: 100% cashmere"
-        " | back crown: not shown | resale: sold-price table"
+        "seller 4.9/5 (12 reviews) | tag: 100% cashmere | back crown: not shown"
     )
     result["peter_millar_back_crown_visible"] = False
     assert "back crown: NO" in fast._alert_details(result)
-    assert fast._alert_details({"listing": {}}) == "resale: AI estimate only"
+    assert fast._resale_basis(result) == "real sold prices"
+    assert fast._alert_details({"listing": {}}) == "" and fast._resale_basis({"listing": {}}) == "AI estimate"
 
 
 def test_buy_alert_carries_the_details_line(monkeypatch):
     listing, result = _listing_and_result()
-    result["vinted_alert_details"] = "listed size M | resale: AI estimate only"
+    result["vinted_alert_details"], result["vinted_resale_basis"] = "seller 5.0/5", "AI estimate"
     response = mock.Mock(status_code=200)
     response.raise_for_status.return_value = None
     monkeypatch.setenv("NTFY_TOPIC", "test-topic")
     with mock.patch.object(engine.requests, "post", return_value=response) as post:
         engine.send_alert(result)
     assert post.call_args.kwargs["data"].decode("utf-8").splitlines()[-1] == (
-        "listed size M | resale: AI estimate only"
+        "seller 5.0/5 | resale: AI estimate"
     )
 
 

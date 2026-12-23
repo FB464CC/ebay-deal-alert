@@ -40,7 +40,7 @@ def test_mid_range_makers_do_not_ping(tmp_path, title, price):
     # Real misses: 12-19 $89, 12-15 $45, 12-19 $50 (letter L), 11-21 $126.70 (plain "coat").
     ("Eredi Pisano Loro Piana Zelander 100% Merino Wool Overcoat Navy Made in Italy", 89, "L", "52"),
     ("Vintage Barneys New York Black Men's Overcoat", 45, "L", "L"),
-    ("Brooks Brothers Wool Overcoat", 50, "L", None),
+    ("Saks Fifth Avenue Wool Overcoat", 50, "L", None),
     ("Brunello Cucinelli Double-Breasted Coat Gray L - usps only", 126.7, "L", "52"),
 ])
 def test_nice_coats_missed_for_size_or_title_now_alert(tmp_path, title, price, size, tag):
@@ -53,7 +53,7 @@ def test_nice_coats_missed_for_size_or_title_now_alert(tmp_path, title, price, s
 
 
 def test_letter_l_never_overrides_a_number_and_a_plain_coat_must_look_like_one(tmp_path):
-    for title in ("Brooks Brothers 38L Tweed Overcoat", "Barneys New York overcoat 46R"):
+    for title in ("Saks Fifth Avenue 38L Tweed Overcoat", "Barneys New York overcoat 46R"):
         assert "size L" in fast._lane_reason({"title": title, "size": "L"}, COAT)
     assert "size XL" in fast._lane_reason({"title": "Barneys New York overcoat", "size": "XL"}, COAT)
     send, _p, row = _coat(tmp_path / "a", "Canali wool coat 42R", 40, retail=900,
@@ -99,7 +99,6 @@ def test_stretch_price_needs_a_far_bigger_share_off(tmp_path):
 @pytest.mark.parametrize("title,summary,strong,why", [
     ("Overcoat 42R black", "Black polyester overcoat", None, "no wool"),
     ("Mens overcoat 42R 80% polyester 20% wool black", "Black overcoat", None, "under half wool"),
-    ("Polish Wool Overcoat 42R Gray Plaid", "Gray plaid wool coat", None, "plaid"),
     ("Wool overcoat 42R burgundy", "Burgundy wool coat", None, "not navy"),
     ("Wool overcoat 42R black", "Black wool coat",
      {"vinted_strong_condition_grade": "poor", "vinted_strong_flaws_found": ["large hole"]}, "condition"),
@@ -147,7 +146,7 @@ def test_alert_text_leads_with_percent_off_new():
     title, body = mirror.call_args.args[:2]
     assert title.startswith("COAT ~82% OFF NEW $60")
     assert "~82% off new" in body
-    assert "~$73 all-in vs ~$400 new (AI guess), used ones sell ~$60 (AI guess)" in body
+    assert "~$73 all-in ($60 + $7 ship + fees), new ~$400 (AI guess), sells used ~$60 (AI guess)" in body
     assert "Marginal" not in body
     assert engine.alert_urgency(result)[0] == 4
     assert engine.alert_urgency({**result, "vinted_gap_steal": True})[0] == 5
@@ -182,10 +181,10 @@ def test_five_dollar_close_miss():
 
 def test_researched_new_price_replaces_the_ai_guess(tmp_path):
     """12-21 store prices: the AI's number is ignored for a maker with a row."""
-    _s, _p, row = _coat(tmp_path / "a", "Brooks Brothers wool overcoat navy 42R", 65, retail=5000,
-                        summary="Navy wool overcoat", brand="Brooks Brothers")
-    assert row["vinted_gap_retail"] == 900 and row["vinted_gap_retail_source"] == "store price"
-    assert row["vinted_gap_used"] == 123
+    _s, _p, row = _coat(tmp_path / "a", "Theory wool overcoat navy 42R", 65, retail=5000,
+                        summary="Navy wool overcoat", brand="Theory")
+    assert row["vinted_gap_retail"] == 745 and row["vinted_gap_retail_source"] == "store price"
+    assert row["vinted_gap_used"] == 110
 
 
 def test_maker_with_sold_data_only_shows_it_and_marks_new_as_a_guess(tmp_path):

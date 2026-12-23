@@ -56,7 +56,7 @@ def test_what_counts_as_a_cut_label(text, cut):
 def test_any_maker_with_no_label_in_the_photos_says_so_up_front():
     view = _view("", label=False)
     view.update(price=10.96, shipping_cost=1.15)
-    assert "no label in photos" in fast._alert_details(view)
+    assert "no brand label in photos: ask the seller" in fast._alert_details(view)
     view["listing"].update(platform="vinted", itemWebUrl="https://www.vinted.com/items/1")
     for extra, words in ({}, "NO LABEL SHOWN"), ({"vinted_label_cut": True}, "LABEL CUT OUT"):
         with mock.patch.object(engine.requests, "post") as post, \

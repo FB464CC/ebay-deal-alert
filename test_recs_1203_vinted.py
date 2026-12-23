@@ -305,7 +305,7 @@ def test_cheap_steal_without_label_alerts_with_a_note():
     view = _zegna_view(7)
     assert view["vinted_brand_key"] == "zegna"
     assert veto(None, view) is None
-    assert "no label in photos" in fast._alert_details(view)
+    assert "no brand label in photos: ask the seller" in fast._alert_details(view)
     assert "readable genuine label" in veto(None, _zegna_view(15.01))
     assert "readable genuine label" in veto(None, _zegna_view(7, "Great Deal"))
     # Owner rec #7 still wins for Peter Millar.
@@ -564,4 +564,4 @@ def test_offer_alert_carries_the_no_label_note(tmp_path):
     ):
         assert lane._send_offer_alert(conn, result, view, "offer", "golf", {}, {"query": "z"}, None)
     conn.close()
-    assert "no label in photos" in ntfy.call_args.args[1]
+    assert "no brand label in photos: ask the seller" in ntfy.call_args.args[1]

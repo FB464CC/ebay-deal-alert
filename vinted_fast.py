@@ -90,6 +90,7 @@ VINTED_NO_CAP_PRICE = 10000
 VINTED_BRAND_MIN_GAP_SECONDS = 2.1
 VINTED_FAST_BACKOFF_INITIAL_SECONDS = 60
 VINTED_FAST_BACKOFF_MAX_SECONDS = 15 * 60
+VINTED_BLOCKED_NOTICE_SECONDS = 50 * 60  # of the last hour; the 12-09 block (290 of 340 min) was 51
 # 11-18: the lane went silent mid-loop twice (3 h 14 min and 30 min of peak
 # evening listings) with no traceback. The loop's _summary() is its heartbeat:
 # if it misses this long, dump every thread's stack and exit so the workflow
@@ -2061,12 +2062,20 @@ def _suit_size_unstated(listing):
                 and not re.search(r"^\s*(?:xs|s|small|x{2,}l|\dxl)\b", str(listing.get("size") or ""), re.I))
 
 
+# Owner 12-22: he passed on two in one day. In Loro Piana cloth they also come in on
+# the Loro Piana search, so this sits in the check every search shares.
+_BROOKS_COAT = re.compile(r"^(?=.*\bbrooks\s*bro)(?=.*(?:coat|parka)\b)", re.IGNORECASE | re.DOTALL)
+_BROOKS_COAT_OFF = "Brooks Brothers coats are off (owner 12-22)"
+
+
 def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False):
     """Garment types/sizes the owner never buys, judged from the title."""
     title = str(listing.get("title") or "")
     sized = f"{title} {listing.get('size') or ''}"
     if category in VINTED_OFF_CATEGORIES and not wanted_shoes:
         return f"{category} is off (owner 11-11: office wardrobe only)"
+    if _BROOKS_COAT.search(title) and not _VINTED_SUIT.search(title):
+        return _BROOKS_COAT_OFF
     other_maker = _seller_title_other_maker(listing, brand_key)
     if other_maker:
         return f"seller title names another maker: {other_maker}"
@@ -2549,6 +2558,8 @@ def _load_state(path):
         result["alerts_today"] = state["alerts_today"]
     if isinstance(state.get("heartbeat_sent"), str):
         result["heartbeat_sent"] = state["heartbeat_sent"]
+    if isinstance(state.get("blocked_notice_sent"), str):
+        result["blocked_notice_sent"] = state["blocked_notice_sent"]
     if isinstance(state.get("model_notified"), list):
         result["model_notified"] = [s for s in state["model_notified"] if isinstance(s, str)]
     return result
@@ -3501,6 +3512,11 @@ def _pure_cashmere_coat(title):
     return bool(_PURE_CASHMERE.search(title) and not _NOT_PURE_CASHMERE.search(title))
 
 
+_NAMED_COAT_HOUSE = re.compile(
+    r"hickey|oxxford|hilton|barrie|gieves|barneys|bergdorf|neiman|saks\s*fifth|dior|valentino"
+    r"|\betro\b|jil\s*sander|lardini|tagliatore|herm[eè]s", re.IGNORECASE)
+
+
 def _grail_coat(title):
     """The few coats worth more than $130: a house whose used coats sell for $400+, or
     a named top maker's coat in pure cashmere/vicuna."""
@@ -3508,9 +3524,7 @@ def _grail_coat(title):
     row = VINTED_PRICE_TABLE.get((brand, "overcoat"))
     if row and row[0] >= VINTED_GRAIL_COAT_MIN_SOLD:
         return True
-    named = row or re.search(
-        r"hickey|oxxford|hilton|barrie|gieves|barneys|bergdorf|neiman|saks\s*fifth|dior|valentino"
-        r"|\betro\b|jil\s*sander|lardini|tagliatore|herm[eè]s", str(title or ""), re.IGNORECASE)
+    named = row or _NAMED_COAT_HOUSE.search(str(title or ""))
     return bool(named and _nice_coat(title) and _pure_cashmere_coat(title))
 
 
@@ -3569,6 +3583,16 @@ def _dear_blend_reason(result):
     return None
 
 
+def _cheap_top_house_coat(result):
+    """Owner 12-22: a plaid coat pings too when a top house's is very cheap: 40% or less
+    of what used ones sell for. Pure cashmere from an unknown maker is not a top house."""
+    title = (result.get("listing") or {}).get("title")
+    row, sold = _price_table_row(result), _gap_coat_sold(title)
+    used = row[0] if row else sold[0] if sold else engine._sane_ai_price(result.get("estimated_resale_value"))
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    return bool(used and paid and paid <= used * 0.4 and (row or _NAMED_COAT_HOUSE.search(str(title or ""))))
+
+
 def _gap_coat_reason(result):
     """Why a gap coat is not worth a ping, or None (and the % off new is recorded)."""
     listing = result.get("listing") or {}
@@ -3588,9 +3612,10 @@ def _gap_coat_reason(result):
     shares = {m.group(0).casefold(): int(m.group(1)) for m in _GAP_COAT_WOOL_SHARE.finditer(material)}
     if shares and sum(shares.values()) < 50:
         return "gap coat: under half wool"
-    if _GAP_COAT_PATTERN.search(text):
+    plaid = bool(_GAP_COAT_PATTERN.search(text))
+    if plaid and not _cheap_top_house_coat(result):
         return "gap coat: plaid/check, not a solid navy/charcoal/black/camel"
-    if _GAP_COAT_OFF_COLOR.search(text) and not _GAP_COAT_COLOR.search(text):
+    if not plaid and _GAP_COAT_OFF_COLOR.search(text) and not _GAP_COAT_COLOR.search(text):
         return "gap coat: not navy/charcoal/black/camel"
     row = _price_table_row(result)
     retail = float(row[1]) if row else engine._sane_ai_price(result.get("estimated_retail_price"))
@@ -3686,6 +3711,8 @@ def _lane_reason(listing, search):
         return f"{kind} lane: Armani Exchange/Jeans, not the Armani row"
     if engine.brand_in(title.casefold(), engine.PASS_BRANDS):
         return f"{kind} lane: brand on pass list"
+    if kind == "overcoat" and _BROOKS_COAT.search(title):
+        return _BROOKS_COAT_OFF
     if kind == "overcoat":
         shell = re.sub(r"\b(?:quilt\w*|padded|cotton)\s+(?:lined|lining|liner)\b", " ", title, flags=re.IGNORECASE)
         if _LANE_COAT_NOT.search(shell) or (_LANE_TRENCH.search(title) and not _LANE_WOOL.search(title)):
@@ -4433,7 +4460,7 @@ def _owner_notes(result):
         result.get("vinted_strong_checked") is True
         and result.get("vinted_strong_brand_label_visible_and_consistent") is False
     )):
-        notes.append("no label in photos")
+        notes.append("no brand label in photos: ask the seller for a photo of it")
     grade = result.get("vinted_strong_condition_grade")
     if grade in {"fair", "poor"}:
         flaws = ", ".join(map(str, result.get("vinted_strong_flaws_found") or []))
@@ -4456,14 +4483,48 @@ def _resale_basis(result):
         if len(looks) == 2 and max(looks) >= 2 * min(looks) else ""
     )
     if not result.get("vinted_price_table"):
-        return "resale: AI estimate only" + split
+        return "AI estimate" + split
     shown = engine._sane_ai_price(result.get("vinted_conservative_resale_value"))
     row = _price_table_row(result, str(result.get("vinted_ai_summary") or ""))
     if shown is None or row is None or shown >= row[0] or (
         result.get("vinted_label_cut") or result.get("vinted_seller_unsure")
     ):
-        return "resale: sold-price table"
-    return f"resale: AI estimate, under the ${row[0]:g} in the sold-price table" + split
+        return "real sold prices"
+    return f"AI estimate, sold-price table says ${row[0]:g}" + split
+
+
+_LABEL_NOT_SHOWN = re.compile(
+    r"\bno\b[^.;]{0,40}\b(?:labels?|tags?)\b[^.;]{0,30}\b(?:visible|shown|pictured|photographed|readable|provided)\b"
+    r"|\b(?:labels?|tags?)\b[^.;]{0,30}\b(?:not|isn'?t|aren'?t|never)\b[^.;]{0,20}"
+    r"\b(?:visible|shown|pictured|photographed|provided)\b"
+    r"|\b(?:insufficient|not\s+enough|too\s+few|only\s+one)\s+(?:photos?|images?|pictures?)\b",
+    re.IGNORECASE)
+# Anything the look says it SAW wrong. "Care tag does not state Zegna" and "generic tag" are
+# signs too: that tag was photographed (the $9 Zegna leather jacket of 12-22).
+_FAKE_SIGN = re.compile(
+    r"\b(?:font\w*|stitch\w*|embroider\w*|sloppy|hardware|inconsisten\w*|mismatch\w*|generic|unbranded|lack\w*|fake"
+    r"|replica|knock\W?off|counterfeit\w*|typo\w*|misspel\w*|unusual|suspicio\w*|suggest\w*|resembl\w*|differ\w*|wrong"
+    r"|pric\w+|stock|cheap|poor\w*|quality|logo\w*|another|other\s+(?:maker|brand)|state[sd]?|claims?|false\w*|cut|removed"
+    r"|missing|but|however|although)\b", re.IGNORECASE)
+
+
+def _only_label_unphotographed(result):
+    """Owner 12-22: the second look sometimes calls a piece a possible fake only because no
+    photo shows the brand label. At $15 list or less that is a ping asking for the photo."""
+    price = engine._sane_ai_price(
+        ((result.get("listing") or {}).get("price") or {}).get("value") or result.get("item_price"))
+    reason = str(result.get("vinted_strong_counterfeit_reason") or "")
+    sentences = [s for s in re.split(r"[.;]\s*", reason) if s.strip()]
+    if (
+        price is None or price > VINTED_NO_LABEL_NOTE_MAX_LIST or not sentences
+        or result.get("vinted_strong_counterfeit_indicators") is not True
+        or result.get("vinted_strong_brand_label_visible_and_consistent") is not False
+        or result.get("vinted_strong_label_other_brand") is True
+        or _label_cut(result) or _seller_unsure(result)
+        or str(result.get("vinted_seller_note") or "").startswith("SCAM")
+    ):
+        return False
+    return all(_LABEL_NOT_SHOWN.search(s) and not _FAKE_SIGN.search(s) for s in sentences)
 
 
 def _alert_details(result):
@@ -4474,14 +4535,12 @@ def _alert_details(result):
         notes = [n for n in notes if n != "listed only as L: ask if it is a 42"]
     return " | ".join(filter(None, (
         *notes,
-        f"listed size {listing['size']}" if listing.get("size") else None,
         f"seller {result['vinted_seller_note']}" if result.get("vinted_seller_note") else None,
         f"tag: {result['vinted_fabric_tag']}" if result.get("vinted_fabric_tag") else None,
         {True: "back crown: yes", False: "back crown: NO"}.get(
             result.get("peter_millar_back_crown_visible"), "back crown: not shown")
         if re.search(r"peter\s*millar", str(listing.get("title") or ""), re.I)
         and engine.PETER_MILLAR_TOP_SIGNALS.search(str(listing.get("title") or "").lower()) else None,
-        _resale_basis(result),
     )))
 
 
@@ -4934,6 +4993,7 @@ class VintedFastLane:
         self._alert_watch = {}
         self._last_feedback_poll = None
         self._next_budget_notice, self._budget_notice = -math.inf, None
+        self._pauses, self._blocked_notice = [], None
         self._feedback_thread = None
         self._state_lock = threading.Lock()
         self._state = None
@@ -5498,7 +5558,7 @@ class VintedFastLane:
                 return f"garment label names a different brand: {reason}"
         if _ai_mill_label(result) and not cloth_coat:
             return "another maker using Loro Piana/Zegna fabric: the photos show the mill's cloth label"
-        if result.get("vinted_strong_counterfeit_indicators") is not False:
+        if result.get("vinted_strong_counterfeit_indicators") is not False and not _only_label_unphotographed(result):
             reason = result.get("vinted_strong_counterfeit_reason") or "assessment missing"
             return f"counterfeit indicators present or unresolved: {reason}"
         listing = result.get("listing") or {}
@@ -5781,7 +5841,7 @@ class VintedFastLane:
             + (f" {_title_flags(result)}" if _title_flags(result) else "") + f": {title[:40]}",
             f"{how}\n~${view['price']:.0f} all-in "
             f"(ship ${_listing_shipping(listing):.2f}), resale "
-            f"~${view['vinted_conservative_resale_value']:.0f}. {title}\n"
+            f"~${view['vinted_conservative_resale_value']:.0f} ({_resale_basis(result)}). {title}\n"
             "Not a steal at list. If they accept or counter, nothing is charged "
             "until you press Buy now."
             # The view, so "over your $175 max" is about the price asked, not list.
@@ -7124,6 +7184,31 @@ class VintedFastLane:
             delay, self._brand_streak,
         )
 
+    def _maybe_blocked_notice(self, state, now=None):
+        """Owner 12-22: one quiet message, once a day at most, when Vinted has kept the bot
+        out for a full hour. Counted as pauses, since a block still lets a few reads through."""
+        try:
+            clock = self.clock()
+            self._pauses = [(at, delay) for at, delay in self._pauses if at + delay > clock - 3600]
+            paused = sum(min(at + delay, clock) - max(at, clock - 3600) for at, delay in self._pauses)
+            if paused < VINTED_BLOCKED_NOTICE_SECONDS or self.dry_run:
+                return
+            day = (now or datetime.now(ZoneInfo(engine.OWNER_TIMEZONE))).date().isoformat()
+            if state.get("blocked_notice_sent") == day:
+                return
+            with self._state_lock:
+                state["blocked_notice_sent"] = day
+                durable = _load_state(self.state_path)
+                durable["blocked_notice_sent"] = day
+                _save_state(self.state_path, durable)
+            self._blocked_notice = _in_background(
+                self._ntfy, "Vinted is blocking the bot",
+                "It has been shut out for about an hour, so no deals can come through right now. "
+                "It keeps retrying by itself; nothing for you to do.",
+                "2", "zzz", silent_mirror=True)
+        except Exception as exc:  # a notice must never cost a feed read
+            logger.warning("vinted-fast blocked notice failed: %s", exc)
+
     def _brand_paused(self):
         return self.clock() < getattr(self, "_brand_paused_until", 0)
 
@@ -7136,6 +7221,7 @@ class VintedFastLane:
         )
         self.stats["backoffs"] += 1
         self._blocked_seconds += delay
+        self._pauses.append((self.clock(), delay))
         logger.warning(
             "vinted-fast HTTP block; backing off %ss (streak %s)",
             delay,
@@ -7875,6 +7961,7 @@ class VintedFastLane:
         self._followed_up.add(listing.get("itemId"))
         result["vinted_fit_line"] = _fit_line(result)
         result["vinted_alert_details"] = _alert_details(result)
+        result["vinted_resale_basis"] = _resale_basis(result)
         try:
             engine.send_alert(result, feedback_item_id=item_id)
         except Exception as exc:
@@ -7955,6 +8042,7 @@ class VintedFastLane:
                     continue
                 self._maybe_poll_feedback(state)
                 self._maybe_heartbeat(state)
+                self._maybe_blocked_notice(state)
                 if engine._PAID_AI_BUDGET_EXHAUSTION and self.clock() >= self._next_budget_notice:
                     # Off the feed loop: with ntfy refused, the Telegram fallback waits up to 25 s.
                     self._next_budget_notice = self.clock() + 600
@@ -8091,6 +8179,8 @@ class VintedFastLane:
                 self._feedback_thread.join(timeout=5)
             if self._budget_notice is not None:
                 self._budget_notice.exception()  # waits: it un-claims the notice if nothing was sent
+            if self._blocked_notice is not None:
+                self._blocked_notice.exception()
             self._summary(force=True)
             self._health_ping()
             lane_conn.close()

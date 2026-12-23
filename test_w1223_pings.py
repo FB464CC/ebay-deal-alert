@@ -65,14 +65,14 @@ def test_gap_coat_numbers_agree_and_the_source_is_vinted():
                      vinted_gap_retail=1200, vinted_gap_retail_source="AI guess", vinted_gap_used=149,
                      estimated_resale_value=90)
     body = _sent(result)[1]
-    assert "[VINTED] $23" in body and "[AI guess]" not in body
-    assert "resale ~$149" in body and "$90" not in body
+    assert "($23 + " in body and "new ~$1,200 (AI guess)" in body
+    assert "sells used ~$149 (eBay sold)" in body and "$90" not in body
     assert "AI estimate only" not in fast._alert_details(result)
 
 
 @pytest.mark.parametrize("extra, line", [
     ({"vinted_seller_note": "SCAM RISK: 0-review seller"}, "SCAM RISK: check the seller before you pay."),
-    ({"vinted_over_owner_max": True}, "Over your $175 max: ~$73 all-in at list."),
+    ({"vinted_over_owner_max": True}, "Over your $175 max. No rush."),
 ])
 def test_risky_or_over_max_pings_do_not_say_buy_now(extra, line):
     body = _sent(_result("Canali sweater", **extra))[1]
@@ -90,7 +90,7 @@ def test_maker_name_is_the_house_not_the_ai_sentence():
     result["vinted_alert_item"] = fast._vinted_item_label(result)
     title, body = _sent(result)
     assert title.startswith("GREAT DEAL Ferragamo $64")
-    assert body.startswith("GREAT DEAL: Ferragamo leather briefcase - ")
+    assert "maker label is visible" not in title + body
     nameless = _result("Wool overcoat navy", visible_brand_evidence="A label is visible")
     fast._vinted_brand_and_floor(nameless)
     title, body = _sent(nameless)
