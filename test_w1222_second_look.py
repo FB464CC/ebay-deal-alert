@@ -171,3 +171,11 @@ CLOSET = "cleaning out all closets in my home. husband (m-xl tops) 32-36 pants. 
 def test_a_closet_sale_blurb_does_not_make_a_mens_shirt_womens(title, text, mens, blocked):
     reason = engine._text_safety_hard_fails(f"{title} {text}", "dress-shirts", title, mens_category=mens)
     assert bool(reason) is blocked
+
+
+@pytest.mark.parametrize("title,text,blocked", [
+    ("coach vintage leather briefcase for women or men", "classic. for men or women.", False),
+    ("coach women's leather briefcase", "classic", True),
+    ("canali coat", "men's or women's coat", True)])
+def test_a_briefcase_for_either_is_not_a_womens_bag(title, text, blocked):
+    assert bool(engine._text_safety_hard_fails(f"{title} {text}", "work-bags", title)) is blocked

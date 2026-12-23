@@ -5949,10 +5949,18 @@ def _comparison_hit(text, title):
 
 # 12-22: a $5 Zegna shirt filed under Men died on "cleaning out closets: husband
 # M-XL, boys size 20". There a gender word must be in the title or say who it fits.
+_EITHER_GENDER = re.compile(
+    r"\bwom[ae]n(?:['’]?s)?\s*(?:or|and|&|/)\s*m[ae]n(?:['’]?s)?\b|\bm[ae]n(?:['’]?s)?\s*(?:or|and|&|/)\s*wom[ae]n(?:['’]?s)?\b",
+    re.IGNORECASE,
+)
 _FITS_HER = re.compile(
     r"\b(?:fits?|fitting|sized?|cut|made|meant|designed|worn|wore|equivalent)\b[^.!?;\n]{0,30}"
     r"\b(?:wom[ae]n|ladies|lady|girls?|juniors?|misses)\b"
-    r"|\b(?:wom[ae]n|ladies|girls?|juniors?|misses)(?:['’]?s)?\s+(?:size|cut|fit|sweater|shirt|jacket|coat|top|polo|blazer)\b",
+    r"|\b(?:wom[ae]n|ladies|girls?|juniors?|misses)(?:['’]?s)?\s+(?:size|cut|fit|sweater|shirt|jacket|coat|top|polo|blazer)\b"
+    # "beautiful sweater for women", "a women's medium", "ladies cashmere cardigan"
+    r"|\bfor\s+(?:a\s+)?(?:wom[ae]n|ladies|lady|girls?|juniors?)\b"
+    r"|\b(?:wom[ae]n|ladies|girls?|juniors?|misses)(?:['’]?s)?\s+(?:(?!shoes?\b|boots?\b|and\b|or\b)[\w-]+\s+){0,2}"
+    r"(?:x{0,3}[sl]|m|small|medium|large|sweaters?|cardigans?|pullovers?|shirts?|jackets?|coats?|blazers?|knit\w*|polos?|vests?)\b",
     re.IGNORECASE,
 )
 
@@ -5968,7 +5976,9 @@ def _text_safety_hard_fails(haystack, category=None, title=None, mens_category=F
     unisex = category in {"fragrance", "gift", "car-electronics"}
     text = _benign_text(haystack)
     if title and _WORK_BAG_TITLE.search(title):
-        text = _WORK_BAG_STRAP.sub(" ", text)
+        # "briefcase for women or men" is a men's briefcase too (12-22, a $90 Coach)
+        text = _EITHER_GENDER.sub(" ", _WORK_BAG_STRAP.sub(" ", text))
+        title = _EITHER_GENDER.sub(" ", title)
     if mens_category and title and not _FITS_HER.search(text):
         gender_text = _benign_text(title.lower())
     else:
