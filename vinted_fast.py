@@ -3691,12 +3691,13 @@ _NOT_A_KNIT_TOP = re.compile(
 
 def _knit_fabric(result):
     """What a sweater is made of: the care tag first, then the title, then a
-    percentage the seller wrote in the description. Never the photo summary,
+    percentage the seller wrote in the description, then the Material box (the
+    same kind of box the eBay values were split by). Never the photo summary,
     which says things like "rather than 100% cashmere"."""
     listing = result.get("listing") or {}
     stated = _KNIT_STATED.search(str(listing.get("description") or ""))
     for text in (str(result.get("vinted_fabric_tag") or ""), str(listing.get("title") or ""),
-                 stated.group(0) if stated else ""):
+                 stated.group(0) if stated else "", str(listing.get("vinted_material") or "")):
         fabric = _fabric_of(text)
         if fabric:
             return fabric
@@ -6640,7 +6641,9 @@ class VintedFastLane:
                 continue  # already on his phone
             if record.get("verdict") in _NO_VERDICT:
                 self._skipped[raw] = record
-            elif (record.get("verdict") == "REJECTED" and not record.get("ai_checked")
+            elif (record.get("verdict") == "REJECTED"
+                    # Judged before the page's Material box was read (12-22).
+                    and (not record.get("ai_checked") or reason.startswith("gap coat: no wool"))
                     and not _SKIP_STANDS.search(reason)):
                 self._skipped[raw] = record
 
@@ -7056,7 +7059,13 @@ class VintedFastLane:
             return listing, None, f"Vinted category is {top_catalog}, not menswear"
         if details.get("shipping_price") is not None:
             _set_listing_shipping(listing, details["shipping_price"])
-        description = details.get("description")
+        # The seller's form fields lead the text, so every rule and the photo check read them.
+        listing["vinted_material"] = details.get("material")
+        listing["vinted_measurements"] = details.get("measurements")
+        form = "; ".join(
+            f"{label}: {details[key]}" for label, key in (("Material", "material"), ("Measurements", "measurements"))
+            if details.get(key))
+        description = "\n".join(part for part in (form, details.get("description")) if part)
         if description:
             listing["description"] = description
         if "seller_feedback_count" in details:

@@ -2108,6 +2108,13 @@ def fetch_vinted_item_page_details(item_url):
         description = html.unescape(match.group(1)).strip()
         if description:
             details["description"] = description
+    # 12-22 (11230456787): a $23 Barneys coat died on "no wool or cashmere stated" under
+    # the seller's own "Material: Wool, Cashmere". Both fields are in the logged-out page.
+    for key in ("material", "measurements"):
+        field = re.search(rf'itemprop="{key}"[^>]*>\s*<span[^>]*>([^<]{{1,120}})', resp.text, re.I) or re.search(
+            rf'\\?"code\\?":\\?"{key}\\?",\\?"data\\?":\{{[^{{}}]{{0,80}}?\\?"value\\?":\\?"([^"\\]{{1,120}})', resp.text)
+        if field:
+            details[key] = " ".join(html.unescape(field.group(1)).split())
     # Seller-chosen category, e.g. ["Women", "Accessories", "Sunglasses"].
     crumbs = re.findall(
         r'item-crumbs"[^>]*><span itemProp="title">([^<]+)</span>', resp.text
