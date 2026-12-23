@@ -3276,7 +3276,7 @@ def test_instant_alerted_item_that_fails_gets_quiet_skip_followup(tmp_path, monk
     assert headers["Title"].startswith("SKIP: ") and headers["Priority"] == "2"
     # 12-18: the SKIP follows the FAST ping to Telegram, without a sound.
     assert mirror.call_args.args[0].startswith("SKIP: ") and mirror.call_args.kwargs["silent"] is True
-    assert b"AI resale $15 below floor" in post.call_args.kwargs["data"]
+    assert b"worth only ~$15 used" in post.call_args.kwargs["data"]
     conn.close()
 
 
@@ -3608,7 +3608,7 @@ def test_vinted_apparel_alert_starts_with_required_strict_summary(monkeypatch):
     )
     assert lines[1] == "Buy now at list, ~$19.44 all-in. An offer risks losing it."
     assert "condition: excellent | size on tag: L" in message
-    assert "premium: Crown Crafted cashmere tag is visible" in message
+    assert "piece: Crown Crafted cashmere tag is visible" in message
 
 
 def test_web_catalog_items_parse_route_and_brand_title(tmp_path):

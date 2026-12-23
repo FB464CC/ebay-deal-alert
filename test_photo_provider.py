@@ -400,7 +400,7 @@ class PaidAiBudgetExhaustionNotification(unittest.TestCase):
             self.assertFalse(m._notify_paid_ai_budget_exhausted_once(self._snapshot()))
         notify.assert_called_once()
         self.assertEqual(notify.call_args.args[1], "[AI BUDGET EXHAUSTED]")
-        self.assertIn("system-wide monthly outage", notify.call_args.args[0])
+        self.assertIn("paid AI money is used up", notify.call_args.args[0])
 
     def test_failed_delivery_releases_claim_for_next_run(self):
         with mock.patch.object(m, "_send_ntfy_notice", side_effect=[False, True]) as notify:

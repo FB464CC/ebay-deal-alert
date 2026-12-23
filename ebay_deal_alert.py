@@ -9053,14 +9053,14 @@ def _notify_paid_ai_budget_exhausted_once(snapshot):
         return False
 
     reset_at = snapshot.get("reset_at")
-    reset_label = reset_at.strftime("%Y-%m-%d 00:00 UTC") if reset_at else "next UTC month"
+    local = reset_at.astimezone(ZoneInfo(OWNER_TIMEZONE)) if reset_at else None
+    reset_label = (
+        f"{local:%b} {local.day}, {local.hour % 12 or 12} {local:%p} ET" if local else "next month"
+    )
     message = (
-        "Paid AI monthly budget is exhausted: "
-        f"${snapshot['reserved_usd']:.3f} effective spend/reservations against "
-        f"the ${snapshot['cap_usd']:.2f} cap. Paid photo checks are blocked until "
-        f"{reset_label}; Gemini fallback may also be quota-limited, so deal alerts "
-        "can fall to zero. This is a system-wide monthly outage, not an ordinary "
-        "per-run round-robin miss."
+        f"The month's paid AI money is used up (${snapshot['reserved_usd']:.2f} of "
+        f"${snapshot['cap_usd']:.2f}). Paid photo checks stop until {reset_label}, "
+        "so pings can fall to zero."
     )
     if _send_ntfy_notice(message, "[AI BUDGET EXHAUSTED]", priority=3):
         return True
@@ -10864,10 +10864,14 @@ def send_alert(result, *, feedback_item_id=None):
     if listing.get("platform") == "vinted":
         expected_paid = result.get("vinted_expected_paid")
         if expected_paid is not None:
-            negotiation_line = (
-                f"Buy now at list, ~${_money_without_noise(expected_paid)} all-in. "
-                "An offer risks losing it."
-            )
+            # Audit 12-23: a SCAM RISK or over-his-max ping still said "Buy now at list".
+            all_in = f"~${_money_without_noise(expected_paid)} all-in"
+            if str(result.get("vinted_seller_note") or "").startswith("SCAM"):
+                negotiation_line = f"SCAM RISK: check the seller before you pay. {all_in} at list."
+            elif result.get("vinted_over_owner_max"):
+                negotiation_line = f"Over your $175 max: {all_in} at list. No rush."
+            else:
+                negotiation_line = f"Buy now at list, {all_in}. An offer risks losing it."
     # Audit 12-21: the bar judges the mean of the two looks, but the title and the
     # last lines still showed the first look's rating and resale ("STEAL" at 60%).
     shown_rating = result.get("deal_rating")
@@ -10881,7 +10885,8 @@ def send_alert(result, *, feedback_item_id=None):
             shown_rating, shown_pct = mean_rating, mean_pct
             shown_resale = result["vinted_conservative_resale_value"]
     if result.get("vinted_strict_apparel"):
-        vinted_brand = result.get("vinted_brand") or "Unknown brand"
+        vinted_brand = "" if result.get("vinted_brand_unnamed") else (
+            result.get("vinted_brand") or "Unknown brand")
         vinted_item = result.get("vinted_alert_item") or title or "item"
         vinted_resale = result.get("vinted_conservative_resale_value")
         vinted_pct = result.get("vinted_conservative_discount_pct")
@@ -10892,36 +10897,36 @@ def send_alert(result, *, feedback_item_id=None):
         if result.get("vinted_gap_coat"):
             # Owner 12-21: gap coats are ranked by % off new; resale is context.
             # 12-21: real store and sold prices where we have them, a guess called a guess.
-            source = result.get("vinted_gap_retail_source") or "AI guess"
+            retail_source = result.get("vinted_gap_retail_source") or "AI guess"
             sold = result.get("vinted_gap_used")
-            used = _format_estimated_usd(sold or result.get("estimated_resale_value"))
+            shown_resale = sold or result.get("estimated_resale_value")
+            used = _format_estimated_usd(shown_resale)
             message = (
-                f"GAP COAT, {'' if source == 'store price' else '~'}{gap_pct}% off new: {vinted_item} - "
+                f"GAP COAT, {'' if retail_source == 'store price' else '~'}{gap_pct}% off new: {vinted_item} - "
                 f"~${_money_without_noise(vinted_expected)} all-in vs "
                 f"~${_money_without_noise(result.get('vinted_gap_retail'))} new"
-                + f" ({source})"
+                + f" ({retail_source})"
                 + (f", used ones sell ~${used}" + (" (eBay sold)" if sold else " (AI guess)") if used else "")
             )
         else:
             message = (
-                f"{str(shown_rating or 'DEAL').upper()}: {vinted_brand} {vinted_item} - "
+                f"{str(shown_rating or 'DEAL').upper()}: {f'{vinted_brand} {vinted_item}'.strip()} - "
                 f"~${_money_without_noise(vinted_expected)} all-in vs "
                 f"~${_money_without_noise(vinted_resale)} resale "
                 f"({vinted_pct}% off)"
             )
+        if result.get("vinted_fit_line"):
+            message += f"\n{result['vinted_fit_line']}"
         if negotiation_line:
             message += f"\n{negotiation_line}"
         message += f"\n[{source}] {price_line} - {title}"
         condition = result.get("vinted_strong_condition_grade") or "unknown"
         size_on_tag = result.get("vinted_strong_size_on_tag") or "not readable"
-        premium_reason = (
-            result.get("vinted_strong_premium_reason")
-            or "premium evidence confirmed"
-        )
-        message += (
-            f"\ncondition: {condition} | size on tag: {size_on_tag}"
-            f"\npremium: {premium_reason}"
-        )
+        message += f"\ncondition: {condition} | size on tag: {size_on_tag}"
+        # Audit 12-23: no reason read "premium evidence confirmed", and half the real
+        # ones say "standard ... rather than premium".
+        if result.get("vinted_strong_premium_reason"):
+            message += f"\npiece: {result['vinted_strong_premium_reason']}"
     elif negotiation_line:
         message += f"\n{negotiation_line}"
     if result.get("vinted_alert_details"):
@@ -11187,7 +11192,8 @@ def send_alert(result, *, feedback_item_id=None):
             + f"COAT {'' if result.get('vinted_gap_retail_source') == 'store price' else '~'}"
               f"{result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
             else str(shown_rating or "DEAL").upper(),
-            None if result.get("vinted_gap_coat") else result.get("vinted_brand"),
+            None if result.get("vinted_gap_coat") or result.get("vinted_brand_unnamed")
+            else result.get("vinted_brand"),
             f"${item_price:g}" if _finite_number(item_price) else None,
             listing.get("size"),
             f"~${float(all_in):.0f} all-in" if _finite_number(all_in) else None,
@@ -11853,7 +11859,7 @@ def send_weekly_digest():
     message = ""
     if failed_count:
         message += f"{failed_count} DELIVERY FAILURE{'' if failed_count == 1 else 'S'} - "
-    message += f"{alert_count} alerts {window_label}"
+    message += f"eBay: {alert_count} alerts {window_label}"
     if blocked_count:
         message += f" ({blocked_count} blocked)"
     if rating_parts:
@@ -11874,7 +11880,7 @@ def send_weekly_digest():
             price = _sane_ai_price(record.get("price"))
             if price is None:
                 price = _sane_ai_price(record.get("item_price"))
-            price_text = f"${price:g}" if price is not None else "price n/a"
+            price_text = f"${_money_without_noise(price)}" if price is not None else "price n/a"
             title = record.get("title") or "listing"
             url = vinted_browser_url(record.get("url") or "")
             message += f"\n{price_text} {title} {url}"

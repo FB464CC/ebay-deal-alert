@@ -1129,11 +1129,17 @@ def _vinted_brand_and_floor(result):
     )
     if brand_key is not None:
         display = _VINTED_BRAND_DISPLAY_NAMES.get(brand_key, brand_key.title())
+        unnamed = False
     else:
+        # Audit 12-23: Ferragamo, Burberry, Montblanc... have no floor row, so the AI's
+        # sentence about the label stood in for the brand, in the ping's title too.
+        house = _price_table_brand(str(listing.get("title") or ""), lane=True)
         visible = str(evidence).strip()
-        display = visible[:80] if visible else "Unknown brand"
+        display = house.title() if house else visible[:80] if visible else "Unknown brand"
+        unnamed = not house
     result["vinted_brand_key"] = brand_key
     result["vinted_brand"] = display
+    result["vinted_brand_unnamed"] = unnamed
     result["vinted_min_resale_floor"] = floor
     return display, floor
 
@@ -2427,17 +2433,22 @@ def _vinted_watch_bar_reason(result, category):
     return None
 
 
+# "Zegna Ermenegildo  orange cotton sweater": taking out only "Zegna" left his first name.
+_MAKER_FIRST_NAME = re.compile(r"\b(?:ermenegildo\s+(?=zegna\b)|salvatore\s+(?=ferragamo\b))", re.IGNORECASE)
+
+
 def _vinted_item_label(result):
     title = str((result.get("listing") or {}).get("title") or "item").strip()
     display_brand = str(result.get("vinted_brand") or "").strip()
     brand_key = result.get("vinted_brand_key")
+    title = _MAKER_FIRST_NAME.sub("", title)
     if display_brand:
         title = re.sub(
             re.escape(display_brand), "", title, count=1, flags=re.IGNORECASE
         )
     if brand_key:
         title = re.sub(re.escape(brand_key), "", title, count=1, flags=re.IGNORECASE)
-    title = re.sub(r"^\s*[-:|,]+\s*", "", title).strip()
+    title = re.sub(r"^\s*[-:|,]+\s*", "", " ".join(title.split())).strip()
     return title or "item"
 
 
@@ -2554,11 +2565,88 @@ def _ship_note(listing):
     )
 
 
-def _age_note(age_m):
+def _age_note(age_m, why=""):
+    """`why`: what made the bot look at an old listing again, when it knows."""
     if age_m is None or age_m < VINTED_OLD_LISTING_MINUTES:
-        return ""
+        return why
     when = f"~{age_m / 60:.0f}h" if age_m < 48 * 60 else f"~{age_m / 1440:.0f} days"
+    if why:
+        return f"{why}. Listed {when} ago"
     return f"Listed {when} ago, just resurfaced (bumped or price cut)"
+
+
+# Audit 12-23: a recheck ping blamed "bumped or price cut" for a rule that was fixed.
+_SECOND_LOOK_WORDS = {
+    "never got its photo check": "Older listing, its photo check never ran",
+    "rules changed since": "Older listing, skipped before by a rule that has since changed",
+    "seller edited the title": "Older listing, the seller changed the title",
+    "seller edited the size": "Older listing, the seller changed the size",
+    "on the shelf, never judged": "Older listing, not checked before",
+}
+
+_PIT_TO_PIT = r"(?:(?:arm\s*)?pit\s*(?:to|2|-)\s*(?:arm\s*)?pit|p\s?(?:2|t)\s?p)\b"
+_FLAT_NUMBER = r"(?P<n>\d{2}(?:\.\d+)?)(?:\s?\d/\d|[½¼¾])?\s*(?P<u>\"|”|''|in(?:ch(?:es)?)?\b|cm\b)"
+_FLAT_CHEST = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
+    rf"\b{_PIT_TO_PIT}[^\d\n,;.]{{0,15}}{_FLAT_NUMBER}?",
+    rf"(?<![\d.]){_FLAT_NUMBER}?\s*{_PIT_TO_PIT}",
+    rf"\bchest\b[^\d\n,;.]{{0,15}}{_FLAT_NUMBER}",
+))
+_COAT_WORD = re.compile(r"\b(?:over|top|pea|rain)?coats?\b", re.IGNORECASE)
+
+
+def _fit_line(result):
+    """Coats and suits: the seller's flat chest width, or the question that gets it."""
+    listing = result.get("listing") or {}
+    title = str(listing.get("title") or "")
+    suit = bool(_VINTED_SUIT.search(title))
+    coat = not suit and bool(
+        _lane_kind(result.get("search_id")) == "overcoat" or _COAT_WORD.search(title))
+    if not (suit or coat):
+        return ""
+    fits = " 22.5 to 23.5 inches fits you." if coat else ""
+    text = f"{title}\n{listing.get('description') or ''}"
+    for pattern in _FLAT_CHEST:
+        for match in pattern.finditer(text):
+            low, high = (45, 75) if (match["u"] or "").lower() == "cm" else (17, 30)
+            if low <= float(match["n"]) <= high:
+                return f'Seller says "{_one_line(match[0])}".{fits}'
+    box = re.match(r"W\s*(\d{2}(?:\.\d+)?)\s*in\b", str(listing.get("vinted_measurements") or ""), re.IGNORECASE)
+    if box and 17 <= float(box[1]) <= 30:  # Vinted's own box: W is armpit to armpit
+        return f"Seller measured {box[1]} inches armpit to armpit.{fits}"
+    if coat:
+        return f'Ask: "What is it armpit to armpit, laid flat?"{fits}'
+    if _stated_waists(str(listing.get("size") or ""), text):
+        return 'Ask: "What is the jacket armpit to armpit, laid flat?"'
+    return 'Ask: "What is the jacket armpit to armpit, and the trouser waist?"'
+
+
+_SKIP_WORDS = tuple((re.compile(pattern, re.IGNORECASE | re.DOTALL), words) for pattern, words in (
+    (r"^(?:vinted strong second-look veto|vinted menswear bar|blocked by steal-quality gate): ", ""),
+    (r"^(?:loro piana/cucinelli bar|steal-only search|Peter Millar full alerts need a Steal): ", ""),
+    (r"^(?:deal_rating|rated) '([^']+)'.*$", r"at this price it is only a \1, not a steal"),
+    (r"^expected paid \$(\d+)[\d.]* exceeds (\d+%) of conservative \$(\d+)[\d.]* resale$",
+     r"price too high: ~$\1 all-in is over \2 of its ~$\3 used value"),
+    (r"^AI resale \$(\d+)[\d.]* below .*$", r"worth only ~$\1 used"),
+    (r"^AI price (?:estimate )?confidence .*$", "the AI could not put a price on it"),
+    (r"^AI photo check found damage or unwanted logo: ", "damage or a logo in the photos: "),
+    (r"^luxury house needs a readable genuine label: ", "no readable maker label: "),
+    (r"^third-party logo on garment: ", "logo on it: "),
+    (r"^garment label names a different brand: ", "the label is another brand: "),
+    (r"^counterfeit indicators present or unresolved: ", "may be fake: "),
+))
+
+
+def _plain_skip(result):
+    """The SKIP ping's reason in plain words; the log keeps the bot's own."""
+    reason = str(result.get("reason") or result.get("verdict") or "")
+    if result.get("vinted_damage_seen") and reason.startswith("AI photo check found damage"):
+        return f"damage or a logo in the photos: {result['vinted_damage_seen']}"
+    for pattern, words in _SKIP_WORDS:
+        reason = pattern.sub(words, reason, count=1)
+    flaws = re.match(r"condition grade (\w+) below good: \[(.*)\]$", reason, re.DOTALL)
+    if flaws:
+        reason = f"{flaws[1]} condition: " + re.sub(r"['\"](, |$)", r"\1", re.sub(r"(^|, )['\"]", r"\1", flaws[2]))
+    return reason
 
 
 _IMAGE_CACHE = {}
@@ -4263,8 +4351,11 @@ def _owner_notes(result):
 
 
 def _resale_basis(result):
-    """Where the resale number in the ping came from. Audit 12-21: any piece with a table
+    """Where the resale number in the ping came from; "" when a gap coat's first
+    line already says it. Audit 12-21: any piece with a table
     row said "sold-price table", even when the number was the mean of two AI guesses."""
+    if result.get("vinted_gap_coat") and result.get("vinted_gap_used"):
+        return ""
     looks = [v for v in (
         engine._sane_ai_price(result.get(key))
         for key in ("estimated_resale_value", "vinted_strong_estimated_resale_value")
@@ -4287,8 +4378,11 @@ def _resale_basis(result):
 def _alert_details(result):
     """Owner 11-17: what a 10-second buy decision still lacked."""
     listing = result.get("listing") or {}
+    notes = _owner_notes(result)
+    if result.get("vinted_fit_line"):  # already asks for the number that settles it
+        notes = [n for n in notes if n != "listed only as L: ask if it is a 42"]
     return " | ".join(filter(None, (
-        *_owner_notes(result),
+        *notes,
         f"listed size {listing['size']}" if listing.get("size") else None,
         f"seller {result['vinted_seller_note']}" if result.get("vinted_seller_note") else None,
         f"tag: {result['vinted_fabric_tag']}" if result.get("vinted_fabric_tag") else None,
@@ -4382,6 +4476,9 @@ def _merge_ai_result(result, ai_result, category):
         # Owner 11-20: light wear/spot/smudge/pilling is a note in the alert.
         result["vinted_light_damage"] = _one_line(damage_text)[:160]
     elif ai_result.get("damage_found") is True or weird_logo:
+        # The SKIP ping names the flaw; the summary may not get to it before the cut.
+        named = str(ai_result.get("logo_desc" if weird_logo else "damage_desc") or "")
+        result["vinted_damage_seen"] = _one_line(named)[:160]
         return "AI photo check found damage or unwanted logo: " + (
             summary or "manual review needed"
         )
@@ -4729,6 +4826,7 @@ class VintedFastLane:
         self._logged = set()  # raw ids with any verdict in the log
         self._looked = {}  # raw id -> (price, title, size) already re-checked this run
         self._second_look_count = 0
+        self._why_now = {}  # item id -> why an old listing is judged again, for its pings
         self._second_looked = set()  # item ids reopened this run: no unchecked FAST ping
         self._rules_since = None  # when these rules first ran, while that is under a day ago
         self._brand_misses = 0
@@ -5550,9 +5648,9 @@ class VintedFastLane:
         if view.get("vinted_no_label_note"):  # set by the veto on the view (rec #12)
             result["vinted_no_label_note"] = True
         title = str(listing.get("title") or "")
-        brand = result.get("vinted_brand") or "Vinted"
+        brand = (None if result.get("vinted_brand_unnamed") else result.get("vinted_brand")) or "Vinted"
         size = listing.get("size")
-        ask = f"${view['item_price']:g}"
+        ask = f"${view['item_price']:.2f}".removesuffix(".00")  # "$17.4" read like a typo
         how = (
             f"Offer {ask}" if kind == "offer"
             else f'Below the offer limit, so message the seller: "I can do {ask}"'
@@ -5561,6 +5659,9 @@ class VintedFastLane:
         ceiling = self._counter_ceiling(result, category, search)
         if ceiling is not None and ceiling >= view["item_price"]:
             how += f". Take a counter up to ${ceiling}"
+        result["vinted_fit_line"] = _fit_line(result)
+        if result["vinted_fit_line"]:
+            how += f"\n{result['vinted_fit_line']}"
         delivered = self._ntfy(
             f"{kind.upper()} {brand} {ask} (list ${result['item_price']:g})"
             + (f" {size}" if size else "")
@@ -5732,7 +5833,9 @@ class VintedFastLane:
             f"FAST ${price:g}"
             + (f" {listing['size']}" if listing.get("size") else "")
             + (f", sells ~${row[0]:g}" if row is not None else "")
-            + f": {brand} " + re.sub(re.escape(brand), "", title, flags=re.IGNORECASE).strip(" -:")[:40],
+            + f": {brand} " + " ".join(re.sub(
+                re.escape(brand), "", _MAKER_FIRST_NAME.sub("", title), flags=re.IGNORECASE
+            ).split()).strip(" -:")[:40],
             message, "5", "zap",
             listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
             item_id=listing.get("itemId"),
@@ -6078,6 +6181,10 @@ class VintedFastLane:
         )
         self._instant_prepass(conn, main_conn, new_items, "brands", feed)
 
+    def _age_line(self, item_id):
+        return _age_note(getattr(self, "_listed_age_m", {}).get(item_id),
+                         getattr(self, "_why_now", {}).get(item_id, ""))
+
     def _ntfy(self, title, message, priority, tags, url=None, image_url=None, *, item_id=None,
               silent_mirror=False):
         if self.dry_run or engine.NTFY_TOPIC.startswith("REPLACE_ME"):
@@ -6097,7 +6204,7 @@ class VintedFastLane:
         # to 20 s), so FAST goes without one; Telegram's copy keeps it (12-08).
         if image_url and tags != "zap":
             headers["Attach"] = image_url
-        note = _age_note(getattr(self, "_listed_age_m", {}).get(item_id))
+        note = self._age_line(item_id)
         if note:
             message = f"{note}\n{message}"
         mirrored = False
@@ -6308,7 +6415,7 @@ class VintedFastLane:
             elif verdict != "OFFER_ALERTED" and not retry:
                 self._ntfy(
                     f"SKIP: {str(listing.get('title') or '')[:50]}",
-                    f"Failed the full check: {result.get('reason') or verdict}\n"
+                    f"Failed the full check: {_plain_skip(result) or verdict}\n"
                     + self._followup_numbers(result),
                     "2", "x", listing.get("itemWebUrl"),
                     # 12-18: the FAST ping reaches Telegram, so its SKIP must too
@@ -6331,12 +6438,16 @@ class VintedFastLane:
         if key not in self._instant_pinged or key in self._followed_up:
             return
         self._followed_up.add(key)
+        price = marketplaces._to_float((item.get("price") or {}).get("amount"))
+        facts = " · ".join(filter(None, (
+            f"${price:g} list" if price else None, str(item.get("size_title") or ""))))
         self._ntfy(
             f"CHECK UNFINISHED: {str(item.get('title') or '')[:45]}",
             "The full check stopped before a verdict (AI unavailable or run "
-            "ending). Judge this one yourself.",
+            "ending). Judge this one yourself." + (f"\n{facts}" if facts else ""),
             "2", "warning", f"https://www.vinted.com/items/{raw_id}",
-            item_id=key,
+            # Like SKIP: the FAST ping reached Telegram, so its follow-up must too.
+            item_id=key, silent_mirror=True,
         )
 
     def _followup_numbers(self, result):
@@ -6731,6 +6842,8 @@ class VintedFastLane:
             self._logged.add(raw)
             self._second_look_count += 1
             self._second_looked.add(key)
+            self._why_now[key] = _SECOND_LOOK_WORDS.get(why) or (
+                f"Price cut: was ${old['item_price']:g}, now ${price:g}")
             logger.info("vinted-fast second look (%s): %s", why, _item_hash(key))
             found.append(item)
         return found
@@ -7193,6 +7306,7 @@ class VintedFastLane:
                 conn.execute("DELETE FROM seen WHERE item_id = ?", (key,))
                 conn.commit()
                 logger.info("vinted-fast price cut: $%.2f -> $%.2f %s", old, price, _item_hash(key))
+                self._why_now[key] = f"Price cut: was ${old:g}, now ${price:g}"
                 if raw not in new_ids:
                     cuts.append(item)
         return cuts
@@ -7626,11 +7740,12 @@ class VintedFastLane:
             )
             return
         result["listing_age_note"] = "\n".join(filter(None, (
-            _age_note(getattr(self, "_listed_age_m", {}).get(listing.get("itemId"))),
+            self._age_line(listing.get("itemId")),
             _ship_note(listing),
             NEW_WATCH_SELLER_NOTE if result.get("vinted_new_seller") else None,
         )))
         self._followed_up.add(listing.get("itemId"))
+        result["vinted_fit_line"] = _fit_line(result)
         result["vinted_alert_details"] = _alert_details(result)
         try:
             engine.send_alert(result, feedback_item_id=item_id)

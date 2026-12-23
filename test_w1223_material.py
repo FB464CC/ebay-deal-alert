@@ -52,3 +52,10 @@ def test_the_barneys_coat_counts_as_wool():
     ("Zegna sweater", "Cashmere", "100% wool", "wool")])  # and so does the care tag
 def test_the_box_names_the_fabric_only_when_nothing_better_does(title, box, tag, fabric):
     assert fast._knit_fabric({"listing": {"title": title, "vinted_material": box}, "vinted_fabric_tag": tag}) == fabric
+
+
+def test_the_width_box_answers_the_fit_question():
+    coat = {"search_id": "vinted-overcoat", "listing": {"title": "Canali Overcoat", "vinted_measurements": "W 23 in / L 45 in"}}
+    assert fast._fit_line(coat) == "Seller measured 23 inches armpit to armpit. 22.5 to 23.5 inches fits you."
+    coat["listing"]["vinted_measurements"] = "W 42 in / L 45 in"
+    assert fast._fit_line(coat).startswith("Ask:")
