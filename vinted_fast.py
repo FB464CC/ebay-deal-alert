@@ -4175,7 +4175,17 @@ _DAMAGE_NEGATED = re.compile(
     re.IGNORECASE,
 )
 _DAMAGE_HARD = re.compile(
-    r"\b(?:holes?|tears?|torn|rips?|ripped|broken|missing|moth\w*|burns?|bleach\w*)\b",
+    r"\b(?:holes?|tears?|torn|rips?|ripped|broken|missing|moth\w*|burns?|bleach\w*"
+    # 12-22: "light wear; seam coming undone" passed as light, since only "wear" was a known word.
+    r"|undone|unravel\w*|repaired|mend(?:ed|ing))\b",
+    re.IGNORECASE,
+)
+# 12-22: a brand tag hanging loose is less than the cut-out one that only halves the value.
+_LOOSE_TAG = re.compile(
+    r"\b(?:tag|label)\s+(?:(?:is|has|was)\s+)?(?:slightly\s+|partially\s+|partly\s+)?"
+    r"(?:(?:coming|come|came)\s+(?:off|loose|undone)|loose|detached|detaching)\b"
+    r"(?:\s*,?\s*which\s+is\s+considered\s+damage\b)?"
+    r"|\b(?:loose|detached)\s+(?:(?:brand|neck|care|size)\s+)?(?:tag|label)\b",
     re.IGNORECASE,
 )
 _BUTTON_SPOT = (
@@ -4197,7 +4207,7 @@ _DAMAGE_HEAVY = re.compile(
 )
 # Need a light qualifier ("tiny spot", "light pilling", "minor wear").
 _DAMAGE_WORD = re.compile(
-    r"\b(?:stain\w*|spots?|pill\w*|picking|wear|worn|discolou?r\w*|fad\w*|yellow\w*"
+    r"\b(?:stain\w*|spots?|pill\w*|picking|wear|worn|discolou?r\w*|fad\w*|yellow\w*|fray\w*"
     r"|odou?r|smell\w*|flaws?|damage\w*)\b",
     re.IGNORECASE,
 )
@@ -4218,6 +4228,7 @@ def _light_damage_only(text):
     real damage; unclear or empty text fails closed (blocks)."""
     text = _ONE_MISSING_BUTTON.sub("blemish", _DAMAGE_NEGATED.sub(" ", str(text or "")))
     text = _LABEL_CUT.sub("blemish", text)  # 12-21: halves the value instead of blocking
+    text = _LOOSE_TAG.sub("blemish", text)
     clauses = [
         c for c in re.split(r"[.;,:]|\b(?:and|but|with|plus)\b", text)
         if _DAMAGE_WORD.search(c) or _DAMAGE_SOFT.search(c) or _DAMAGE_HARD.search(c)
@@ -4227,6 +4238,28 @@ def _light_damage_only(text):
         and (_DAMAGE_LIGHT.search(c) or not _DAMAGE_WORD.search(c))
         for c in clauses
     )
+
+
+_REAL_FLAW = re.compile(r"\b(?:holes?|moth\w*|torn|rips?|ripped)\b", re.IGNORECASE)
+_STAIN_FLAW = re.compile(r"\b(?:stain\w*|yellowing)\b", re.IGNORECASE)
+_FLAW_NOT_ON_IT = re.compile(
+    r"\b(?:possibl[ey]|may|might|could|unclear|box|packaging|case|dust\s*bag|labels?|tags?|soles?)\b",
+    re.IGNORECASE,
+)
+
+
+def _strong_real_flaw(flaws):
+    """12-22: the second look listed "minor moth holes" and "visible stain on the
+    lower front" yet graded both shirts "good", and only the grade was read. Holes
+    and unqualified stains block here as on the first look; doubt never does."""
+    for flaw in flaws if isinstance(flaws, list) else []:
+        text = re.sub(r"\bbutton[\s-]*holes?\b", "buttonhole", _DAMAGE_NEGATED.sub(" ", str(flaw)),
+                      flags=re.IGNORECASE)
+        if _FLAW_NOT_ON_IT.search(text):
+            continue
+        if _REAL_FLAW.search(text) or _STAIN_FLAW.search(text) and not _DAMAGE_LIGHT.search(text):
+            return str(flaw)
+    return None
 
 
 # Owner 12-21, a $9 Zegna sweater whose seller wrote "tag cut out": "theres no zegna tag.
@@ -5389,7 +5422,12 @@ class VintedFastLane:
             reason = result.get("vinted_strong_brand_label_reason") or "other maker"
             # 12-08: "Loro Piana ... made exclusively for Hickey Freeman" is the
             # cloth label on the suits the owner approved 12-06.
-            if not (_is_wanted_hickey_suit(result) and re.search(r"\bfor hickey", reason, re.IGNORECASE)):
+            # 12-22: the same suit a day later read "displays the Hickey Freeman and Loro Piana
+            # ... branding"; a Hickey label the look verified counts in any wording.
+            if not (_is_wanted_hickey_suit(result) and re.search(
+                r"\bhickey" if result.get("vinted_strong_brand_label_visible_and_consistent") is True
+                else r"\bfor hickey", reason, re.IGNORECASE,
+            )):
                 return f"garment label names a different brand: {reason}"
         if _ai_mill_label(result) and not cloth_coat:
             return "another maker using Loro Piana/Zegna fabric: the photos show the mill's cloth label"
@@ -5496,6 +5534,9 @@ class VintedFastLane:
         ):
             flaws = result.get("vinted_strong_flaws_found")
             return f"condition grade {condition or 'missing'} below good: {flaws or 'no detail'}"
+        real_flaw = _strong_real_flaw(result.get("vinted_strong_flaws_found"))
+        if real_flaw:
+            return f"second look found real damage: {real_flaw}"
         if gap_coat:
             return _dear_blend_reason(result)  # price already judged (_gap_coat_reason)
         floor = _vinted_resale_minimum(result)
