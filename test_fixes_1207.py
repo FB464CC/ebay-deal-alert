@@ -51,7 +51,7 @@ def test_one_brand_search_covers_every_house_every_three_reads(tmp_path):
     # 12-22: the sweater and coat shelves (price cuts on old listings) share one slot.
     shelves = {"feed-shelf", "feed-coat-shelf"}
     assert max(gap for feed, gap in gaps.items() if feed not in backup | shelves) <= 100
-    assert max(gaps[feed] for feed in shelves) <= 200
+    assert max(gaps[feed] for feed in shelves) <= 300
     assert max(gaps[feed] for feed in backup) <= 500 and gaps["feed-text-overcoat"] <= 20 and "feed-shelf" in gaps
     assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
 

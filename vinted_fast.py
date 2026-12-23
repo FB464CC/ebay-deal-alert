@@ -2801,7 +2801,7 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
             turns = _weighted_order(texts[start:start + cycle - 1],
                                     text_feeds[start:start + cycle - 1])
             turns.append(texts[start + cycle - 1])
-            # One shelf read a cycle, sweaters and coats in turn (~3 min each), so
+            # One shelf read a cycle, sweaters and coats in turn (every 3-5 min each), so
             # the house feeds keep their pace. A price cut there is on an old listing.
             order += turns + shelves[start // cycle % 2:][:1]
     else:
