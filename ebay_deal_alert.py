@@ -7594,6 +7594,31 @@ def _deepseek_peak_cost_from_usage(usage):
     return math.ceil(cost * 1_000_000) / 1_000_000
 
 
+_AI_ACCOUNT_EMPTY = {
+    "DeepSeek": "It is only the backup AI, so pings keep coming, but eBay listings can be missed "
+                "when Google's AI fails.",
+    "OpenRouter": "It does the first Vinted photo check, so pings can be late or missed until it "
+                  "is topped up.",
+}
+_AI_ACCOUNT_EMPTY_NOTICED = set()
+
+
+def _notice_ai_account_empty(response, provider):
+    """Owner 12-23, "just let me know if/when it breaks": HTTP 402 is an account with no money.
+    One push a month per provider, off this thread so a ping never waits for it."""
+    if getattr(response, "status_code", None) != 402:
+        return
+    event_key = f"{datetime.now(timezone.utc):%Y-%m}:empty:{provider}"
+    if event_key in _AI_ACCOUNT_EMPTY_NOTICED:
+        return
+    _AI_ACCOUNT_EMPTY_NOTICED.add(event_key)
+    logger.warning("%s account is out of money (HTTP 402)", provider)
+    threading.Thread(target=_notify_paid_ai_budget_exhausted_once, args=({
+        "exhausted": True, "event_key": event_key, "title": f"{provider} is out of money",
+        "message": f"The bot's {provider} account has no money left. {_AI_ACCOUNT_EMPTY[provider]}",
+    },)).start()
+
+
 def _call_deepseek_json(prompt, images, timeout=30):
     deepseek_api_key = os.environ.get("DEEPSEEK_API_KEY")
     if not deepseek_api_key:
@@ -7625,6 +7650,7 @@ def _call_deepseek_json(prompt, images, timeout=30):
         json=payload,
         timeout=timeout,
     )
+    _notice_ai_account_empty(resp, "DeepSeek")
     resp.raise_for_status()
     response_payload = resp.json()
     actual_usd = _deepseek_peak_cost_from_usage(response_payload.get("usage"))
@@ -7666,6 +7692,7 @@ def _call_deepseek_text_json(prompt, timeout=15):
         json=payload,
         timeout=timeout,
     )
+    _notice_ai_account_empty(resp, "DeepSeek")
     resp.raise_for_status()
     response_payload = resp.json()
     actual_usd = _deepseek_peak_cost_from_usage(response_payload.get("usage"))
@@ -9063,12 +9090,12 @@ def _notify_paid_ai_budget_exhausted_once(snapshot):
     reset_label = (
         f"{local:%b} {local.day}, {local.hour % 12 or 12} {local:%p} ET" if local else "next month"
     )
-    message = (
+    message = snapshot.get("message") or (
         f"The month's paid AI money is used up (${snapshot['reserved_usd']:.2f} of "
         f"${snapshot['cap_usd']:.2f}). Paid photo checks stop until {reset_label}, "
         "so pings can fall to zero."
     )
-    if _send_ntfy_notice(message, "[AI BUDGET EXHAUSTED]", priority=3):
+    if _send_ntfy_notice(message, snapshot.get("title") or "[AI BUDGET EXHAUSTED]", priority=3):
         return True
 
     # A failed ntfy request is not a delivered warning. Release the claim so a

@@ -5142,6 +5142,7 @@ class VintedFastLane:
                 json=payload,
                 timeout=timeout,
             )
+            engine._notice_ai_account_empty(response, "OpenRouter")
             response.raise_for_status()
             response_payload = response.json()
             cost = _openrouter_usage_cost(response_payload)
@@ -5611,6 +5612,7 @@ class VintedFastLane:
                     },
                     timeout=timeout,
                 )
+                engine._notice_ai_account_empty(response, "OpenRouter")
                 response.raise_for_status()
                 response_payload = response.json()
                 engine._settle_paid_ai_spend(
