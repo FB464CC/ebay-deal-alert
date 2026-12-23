@@ -5947,7 +5947,17 @@ def _comparison_hit(text, title):
     return None
 
 
-def _text_safety_hard_fails(haystack, category=None, title=None):
+# 12-22: a $5 Zegna shirt filed under Men died on "cleaning out closets: husband
+# M-XL, boys size 20". There a gender word must be in the title or say who it fits.
+_FITS_HER = re.compile(
+    r"\b(?:fits?|fitting|sized?|cut|made|meant|designed|worn|wore|equivalent)\b[^.!?;\n]{0,30}"
+    r"\b(?:wom[ae]n|ladies|lady|girls?|juniors?|misses)\b"
+    r"|\b(?:wom[ae]n|ladies|girls?|juniors?|misses)(?:['’]?s)?\s+(?:size|cut|fit|sweater|shirt|jacket|coat|top|polo|blazer)\b",
+    re.IGNORECASE,
+)
+
+
+def _text_safety_hard_fails(haystack, category=None, title=None, mens_category=False):
     """Deterministic, free (no AI call) gender/pet/packaging/counterfeit
     text signals - score_listing()'s "block 0", factored out so other call
     sites can re-run the exact same checks against text score_listing()
@@ -5959,12 +5969,16 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
     text = _benign_text(haystack)
     if title and _WORK_BAG_TITLE.search(title):
         text = _WORK_BAG_STRAP.sub(" ", text)
-    if not unisex and brand_in(text, GENDER_EXCLUDE_KEYWORDS):
+    if mens_category and title and not _FITS_HER.search(text):
+        gender_text = _benign_text(title.lower())
+    else:
+        gender_text = text
+    if not unisex and brand_in(gender_text, GENDER_EXCLUDE_KEYWORDS):
         # Audit 11-23: 88 of 212 Vinted hits had no gender word in the title,
         # and descriptions aren't logged, so a false hit can't be audited.
-        hit = next(re.search(rf"\b{re.escape(k)}\b", text) for k in GENDER_EXCLUDE_KEYWORDS
-                   if brand_in(text, (k,)))
-        logger.info("gender keyword context: %r", text[max(0, hit.start() - 50) : hit.end() + 30])
+        hit = next(re.search(rf"\b{re.escape(k)}\b", gender_text) for k in GENDER_EXCLUDE_KEYWORDS
+                   if brand_in(gender_text, (k,)))
+        logger.info("gender keyword context: %r", gender_text[max(0, hit.start() - 50) : hit.end() + 30])
         return "excluded gender keyword in title/description"
     if (
         not unisex
@@ -6051,7 +6065,9 @@ def score_listing(listing, gap_report, shipping_cost=0.0, category=None):
     # 0. Gender - hard disqualifier, checked before anything else. Backstop
     # for search_ebay()'s query-level exclusion, in case a listing slips
     # through eBay's own "-term" matching.
-    safety_hard_fail = _text_safety_hard_fails(haystack, category=category, title=title)
+    safety_hard_fail = _text_safety_hard_fails(
+        haystack, category=category, title=title,
+        mens_category=listing.get("vinted_catalog_top") == "men")
     if safety_hard_fail:
         return {"verdict": "PASS", "reason": safety_hard_fail, "listing": listing}
     if EYEWEAR_TITLE_SIGNALS.search(haystack):
@@ -10255,6 +10271,7 @@ def append_alert_log(
         "vinted_seller_reviews",
         "vinted_seller_note",
         "vinted_listing_age_m",
+        "vinted_size_box",
         "vinted_scam_gate_match",
         "vinted_closet_gate_match",
         "vinted_photo_ai_checked",

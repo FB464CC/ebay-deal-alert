@@ -385,6 +385,7 @@ _VINTED_SUIT = re.compile(
     r"(?<!track )(?<!sweat )(?<!swim )(?<!rain )\b(?:suits?|tuxedos?)\b", re.IGNORECASE
 )
 # Italian C/corto is a short (a "50C" Z Zegna bought 11-20 was a 40S); "EU52" has no space.
+_FULL_SUIT_TITLE = re.compile(r"\bsuits?\b", re.IGNORECASE)
 _VINTED_SUIT_SIZE = re.compile(
     r"(?:\b|(?<=eu)|(?<=it))(?:4[0-3]|5[02])(?:\s?(?:r|l|reg(?:ular)?|long))?\b"
     r"(?![\s/-]?(?:s|short|c|corto)\b)",
@@ -2018,6 +2019,17 @@ def _seller_title_other_maker(listing, brand_key):
     return found.group(0)
 
 
+def _suit_size_unstated(listing):
+    """12-22: a $20 "Ermenegildo Zegna gray suit" died because nobody wrote a size.
+    With no size anywhere, the label photo decides (_strong_look_veto_reason)."""
+    text = " ".join(str(listing.get(k) or "") for k in ("title", "size", "description"))
+    return bool(_FULL_SUIT_TITLE.search(str(listing.get("title") or ""))
+                and not _PANTS.search(str(listing.get("title") or ""))
+                and not re.search(r"\bpants?\b|\btrousers?\b|\bjackets?\b", str(listing.get("title") or ""), re.I)
+                and not re.search(r"(?<![\d$.])(?:3\d|4\d|5\d|6\d)(?![\d%])", text)
+                and not re.search(r"^\s*(?:xs|s|small|x{2,}l|\dxl)\b", str(listing.get("size") or ""), re.I))
+
+
 def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False):
     """Garment types/sizes the owner never buys, judged from the title."""
     title = str(listing.get("title") or "")
@@ -2090,7 +2102,9 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     if lone and not (_VINTED_SUIT.search(title) and _VINTED_AI_FULL_SUIT.search(title)):
         return "lone blazer/sport coat/suit piece, full suits only"
     if _VINTED_SUIT.search(title):
-        if not _VINTED_SUIT_SIZE.search(f"{sized} {listing.get('description') or ''}"):
+        if not _VINTED_SUIT_SIZE.search(f"{sized} {listing.get('description') or ''}") and not (
+            _suit_size_unstated(listing)
+        ):
             return "suit is not a 40-43 R/L (EU 50-52)"
         return None
     if _PANTS.search(title):
@@ -2493,6 +2507,8 @@ def _load_state(path):
         result["row_prices"] = {
             k: v for k, v in state["row_prices"].items() if isinstance(v, (int, float))
         }
+    if isinstance(state.get("rules"), dict):
+        result["rules"] = state["rules"]
     if isinstance(state.get("alerts_today"), dict):
         result["alerts_today"] = state["alerts_today"]
     if isinstance(state.get("heartbeat_sent"), str):
@@ -3277,6 +3293,7 @@ _LANE_BAG_NOT = re.compile(
     r"|leather[\s-]*(?:look|trim\w*|accents?|details?|handles?))\b",
     re.IGNORECASE,
 )
+_BAG_NOT_LEATHER = "work-bag lane: not a leather briefcase/messenger bag"
 _LANE_LEATHER = re.compile(
     r"\b(?:leather|leder|cuir|pelle|piel|calfskin|calf|full[\s-]grain|taiga|epi|saffiano"
     r"|intrecciato|nappa|cordovan|bridle)\b",
@@ -3517,6 +3534,16 @@ def _coat_needs_text(listing, search, reason):
     )
 
 
+def _bag_needs_text(listing, search, reason):
+    """"Vintage Coach Briefcase": the title names no material, so read the page
+    first, when the price could still ping (12-22, same mistake as the L coat)."""
+    if reason != _BAG_NOT_LEATHER or _LANE_BAG_NOT.search(str(listing.get("title") or "")):
+        return False
+    row = VINTED_PRICE_TABLE.get((_lane_brand(listing.get("title")), "bag"))
+    price = engine._sane_ai_price((listing.get("price") or {}).get("value"))
+    return bool(row and price is not None and price <= row[0] * 0.5)
+
+
 def _lane_reason(listing, search):
     """Title/size gates for the 12-15 lanes, before any Vinted request."""
     kind = _lane_kind((search or {}).get("id"))
@@ -3555,7 +3582,7 @@ def _lane_reason(listing, search):
         lane = "work-bag" if kind == "bag" else kind
         return f"{lane} lane: no resale row for {brand or 'this brand'} (luxury houses only)"
     if kind == "bag" and (_LANE_BAG_NOT.search(title) or not _LANE_LEATHER.search(title)):
-        return "work-bag lane: not a leather briefcase/messenger bag"
+        return _BAG_NOT_LEATHER
     return None
 
 
@@ -4560,6 +4587,33 @@ def _strong_http_status(exc):
     return getattr(getattr(exc, "response", None), "status_code", None)
 
 
+# Second looks (12-22). These skips rest on the seller or the sale, not on a rule about the item.
+_SKIP_STANDS = re.compile(
+    r"^account ~|can't be bought|already removed|off Vinted|another buyer|identical title|relist of"
+    r"|scam|counterfeit|new seller|sellers listed|fake|^Vinted category is", re.IGNORECASE)
+_NO_VERDICT = frozenset({"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE", "CRASHED"})
+_PRICE_SKIP = re.compile(r"^price table:|over max price|^gap coat: [$~]|over half the")
+VINTED_SHELF_FEED_IDS = frozenset({"feed-shelf", "feed-coat-shelf"})
+VINTED_SECOND_LOOKS_PER_RUN = 60  # each opens one page
+VINTED_SECOND_LOOK_DAYS = 21
+
+
+def _rules_hash():
+    """Changes whenever the bot's rules do."""
+    digest = hashlib.sha256(str(engine.CONFIG_HASH).encode())
+    for module in (__file__, engine.__file__, marketplaces.__file__):
+        digest.update(Path(module).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _parse_utc(text):
+    try:
+        moment = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
 class VintedFastLane:
     def __init__(
         self,
@@ -4650,6 +4704,11 @@ class VintedFastLane:
         self._fresh_reads = True
         self._row_price = {}  # raw id -> price at first sight or last acted-on cut; kept across runs
         self._row_touched = set()
+        self._skipped = {}  # raw id -> its last free skip, from the decision log
+        self._logged = set()  # raw ids with any verdict in the log
+        self._looked = {}  # raw id -> (price, title, size) already re-checked this run
+        self._second_look_count = 0
+        self._rules_since = None  # when these rules first ran, while that is under a day ago
         self._brand_misses = 0
         self._blocked_seconds = 0
         self._last_brand_web = False
@@ -5275,6 +5334,9 @@ class VintedFastLane:
             and (not _VINTED_SUIT_SIZE.search(tag_size) or _TAG_SHORT.search(tag_size))
         ):
             return f"tag size {tag_size}: suit label is not a 40-43 R/L (EU 50-52)"
+        if not re.search(r"\d", str(tag_size or "")) and _VINTED_SUIT.search(
+                str(listing.get("title") or "")) and _suit_size_unstated(listing):
+            return "suit size not stated, and no size label readable in the photos"
         if (
             tag_size and re.search(r"\d", tag_size)
             and result.get("vinted_brand_key") == "hickey freeman"
@@ -6140,6 +6202,7 @@ class VintedFastLane:
                 result.get("reason") or "",
                 where,
             )
+        result["vinted_size_box"] = str(listing.get("size") or "")  # 12-22: size skips couldn't be replayed
         # Owner 11-09: audit the AI's retail/resale numbers against real comps.
         values = {
             key: result.get(key)
@@ -6295,7 +6358,7 @@ class VintedFastLane:
                 logger.warning("vinted-fast brand filter ignored by Vinted; back to the web page this run")
                 self._fresh_reads = False
                 return status, None
-            if feed.get("id") not in {"feed-shelf", "feed-coat-shelf"}:
+            if feed.get("id") not in VINTED_SHELF_FEED_IDS:
                 self._update_alert_watch(items)
             return status, items
         self._last_brand_web = True
@@ -6345,7 +6408,7 @@ class VintedFastLane:
         items = parse_web_catalog_items(body)
         if items is None:
             logger.warning("vinted-fast brand feed page had no item payload")
-        elif feed.get("id") not in {"feed-shelf", "feed-coat-shelf"}:
+        elif feed.get("id") not in VINTED_SHELF_FEED_IDS:
             self._update_alert_watch(items)
         return status, items
 
@@ -6538,6 +6601,116 @@ class VintedFastLane:
             price = record.get("item_price")
             if raw.isdigit() and isinstance(price, (int, float)) and price > 0:
                 self._row_price[raw] = price
+            self._logged.add(raw)
+            self._skipped.pop(raw, None)
+            reason = str(record.get("reason") or "")
+            if record.get("verdict") in _NO_VERDICT:
+                self._skipped[raw] = record
+            elif (record.get("verdict") == "REJECTED" and not record.get("ai_checked")
+                    and not record.get("delivered") and not record.get("vinted_instant_alerted")
+                    and not _SKIP_STANDS.search(reason)):
+                self._skipped[raw] = record
+
+    def _note_rules(self, state):
+        """12-22: a $60 Canali coat skipped by a bad size rule was never looked at
+        again after the rule was fixed 11 hours later. For a day after any rule
+        change, old free skips still on a feed page are checked again."""
+        now = datetime.now(timezone.utc)
+        current = _rules_hash()
+        rules = state.get("rules") or {}
+        if rules.get("hash") != current:
+            rules = state["rules"] = {"hash": current, "since": now.isoformat()}
+        since = _parse_utc(rules.get("since"))
+        self._rules_since = since if since and now - since < timedelta(hours=24) else None
+
+    def _free_reason(self, item, search, kind):
+        """Every check that needs no request, on the row as it is now."""
+        listing = marketplaces._vinted_item_to_listing(item)
+        target = search if kind == "search" else self._route(item, None if kind == "brands" else search["query"])
+        if not listing or target is None:
+            return "no saved search takes it"
+        category = engine.classify_search_category(target)
+        reason = self._row_reason(listing, target)
+        if reason:
+            return reason
+        price = float((listing.get("price") or {}).get("value") or 0)
+        if price > float(target.get("max_price", math.inf)):
+            return "over max price"
+        if listing.get("size") and not _fits_size_list(target, listing, category):
+            return "size mismatch for saved search"
+        if target.get("new_only") and not re.match(r"new\b", str(listing.get("condition") or ""), re.IGNORECASE):
+            return "brand-new only search"
+        result = {"listing": listing, "item_price": price, "search_id": target.get("id"), "category": category,
+                  "shipping_cost": engine.get_shipping_cost(listing)}
+        _set_vinted_negotiation_prices(result)
+        if category in VINTED_APPAREL_CATEGORIES:
+            _vinted_brand_and_floor(result)
+            reason = _off_profile_reason(listing.get("title")) or _menswear_shape_reason(
+                listing, result.get("vinted_brand_key"), category, wanted_shoes=_wanted_shoes(target, category))
+        if category == "watches":
+            reason = _watch_steal_reason(target.get("id"), result.get("vinted_expected_paid"))
+        return reason or (_coat_too_dear(result) and "coat too dear") or _price_table_ceiling_reason(result, category)
+
+    def _second_looks(self, conn, items, new_items, search, kind):
+        """Old rows that deserve another look: skipped by a rule that has since
+        changed, edited by the seller, cheaper after a price skip, or on a shelf
+        read and never judged. Each must pass every free check first."""
+        new_ids, found = {_raw_vinted_item_id(i) for i in new_items}, []
+        shelf = search.get("id") in VINTED_SHELF_FEED_IDS
+        for item in items:
+            raw = _raw_vinted_item_id(item)
+            key = f"vinted:{raw}"
+            if not raw or raw in new_ids or key in self._claimed_items or key in self._alerted_item_ids:
+                continue
+            old = self._skipped.get(raw)
+            if old is None and not (shelf and raw not in self._logged):
+                continue
+            if self._second_look_count >= VINTED_SECOND_LOOKS_PER_RUN:
+                break
+            listing = marketplaces._vinted_item_to_listing(item)
+            if not listing:
+                continue
+            price = (listing.get("price") or {}).get("value") or 0
+            now = (price, listing.get("title"), listing.get("size"))
+            if self._looked.get(raw) == now:
+                continue
+            self._looked[raw] = now
+            why = "on the shelf, never judged" if old is None else self._second_look_reason(old, listing, float(price))
+            if not why:
+                continue
+            try:
+                if self._free_reason(item, search, kind):
+                    continue
+            except Exception as exc:  # an odd row must not stop the feed
+                logger.warning("vinted-fast second look failed for %s: %r", _item_hash(key), exc)
+                continue
+            conn.execute("DELETE FROM seen WHERE item_id = ?", (key,))
+            conn.commit()
+            self._skipped.pop(raw, None)
+            self._logged.add(raw)
+            self._second_look_count += 1
+            logger.info("vinted-fast second look (%s): %s", why, _item_hash(key))
+            found.append(item)
+        return found
+
+    def _second_look_reason(self, old, listing, price):
+        if old.get("verdict") in _NO_VERDICT:
+            return "never got its photo check"
+        judged = _parse_utc(old.get("timestamp"))
+        if self._rules_since and judged and judged < self._rules_since:
+            if self._rules_since - judged < timedelta(days=VINTED_SECOND_LOOK_DAYS):
+                return "rules changed since"
+        words = lambda text: set(_words(text))
+        # The web page adds the brand to a title, the fast search doesn't: that is no edit.
+        before, after = words(old.get("title")), words(listing.get("title"))
+        if after and not after <= before and not before <= after:
+            return "seller edited the title"
+        if old.get("vinted_size_box") is not None and str(listing.get("size") or "") != old["vinted_size_box"]:
+            return "seller edited the size"
+        was = old.get("item_price")
+        if was and 0 < price < was and _PRICE_SKIP.search(str(old.get("reason") or "")):
+            return "cheaper after a price skip"
+        return None
 
     def _drain_pipelines(self, *, wait=False):
         remaining = []
@@ -6719,34 +6892,29 @@ class VintedFastLane:
         self.statuses.clear()
         self._summary_started = now
 
-    def _cheap_result(self, conn, main_conn, item, search):
-        listing = marketplaces._vinted_item_to_listing(item)
-        if not listing:
-            return None
-        item_id = listing["itemId"]
-        if _already_seen(conn, main_conn, item_id):
-            return None
+    def _row_reason(self, listing, search):
+        """Why the feed row alone turns this listing down, or None. No request."""
         category = engine.classify_search_category(search)
         fragrance_reason = category == "fragrance" and _fragrance_excluded_reason(
             listing.get("title")
         )
         if fragrance_reason:
-            return listing, None, fragrance_reason
+            return fragrance_reason
         _positive, excluded = marketplaces.split_query_exclusions(
             search.get("query", "")
         )
         if marketplaces.title_matches_exclusion(listing.get("title"), excluded):
-            return listing, None, "excluded query term in title"
+            return "excluded query term in title"
         # The gift-for-her match already checked the brand tag; titles often omit it.
         # Lane routing already matched the lane words ("top coat" included).
         if not search.get("her") and not _lane_kind(search.get("id")) and not engine.is_relevant_marketplace_listing(
             listing, search.get("query", "")
         ):
-            return listing, None, "marketplace title is not relevant to saved query"
+            return "marketplace title is not relevant to saved query"
         size_reason = _off_size_reason(listing, category) or _lane_reason(listing, search)
-        coat_text = size_reason if _coat_needs_text(listing, search, size_reason) else None
-        if size_reason and not coat_text:
-            return listing, None, size_reason
+        if size_reason and not (_coat_needs_text(listing, search, size_reason)
+                                or _bag_needs_text(listing, search, size_reason)):
+            return size_reason
         # Audit 11-03: ~1,000 of ~2,700 item-page requests were for listings
         # the catalog row already rules out, each one delaying the brand feed.
         # A seller-picked size is authoritative; only a missing one needs the
@@ -6763,7 +6931,7 @@ class VintedFastLane:
         ):
             # A seller-picked letter size can't be rescued by the description
             # the way "11 (UK) / US 12" shoes or EU "50" knits can.
-            return listing, None, f"size mismatch for saved search (size {listing.get('size') or '?'})"
+            return f"size mismatch for saved search (size {listing.get('size') or '?'})"
         # Audit 11-25: "Peter Millar Hoodie Men's Size Medium" died here because the
         # seller filed it under Women (size "M / US 8-10"). A title that says
         # men's is men's; the photo check still rejects a real women's piece.
@@ -6774,16 +6942,34 @@ class VintedFastLane:
             and _VINTED_NOT_MENS.search(row_size)
             and not (mens_title and _WOMENS_FORMAT_SIZE.match(row_size))
         ):
-            return listing, None, f"women's/kids' size {row_size}, not menswear"
+            return f"women's/kids' size {row_size}, not menswear"
         if category == "watches" and _WATCH_NOT_A_WATCH_ROW.search(str(listing.get("title") or "")):
-            return listing, None, "record/medallion, not a watch"
+            return "record/medallion, not a watch"
         row_price = float((listing.get("price") or {}).get("value") or 0)
         min_price = engine._sane_ai_price(search.get("min_price"))
         if min_price is not None and row_price < min_price and category != "watches":
-            return listing, None, (
+            return (
                 f"below fake-price floor: ${row_price:g} < ${min_price:g} "
                 "(almost certainly counterfeit)"
             )
+        return None
+
+    def _cheap_result(self, conn, main_conn, item, search):
+        listing = marketplaces._vinted_item_to_listing(item)
+        if not listing:
+            return None
+        item_id = listing["itemId"]
+        if _already_seen(conn, main_conn, item_id):
+            return None
+        row_reason = self._row_reason(listing, search)
+        if row_reason:
+            return listing, None, row_reason
+        category = engine.classify_search_category(search)
+        mens_title = _MENS_TITLE.search(str(listing.get("title") or "")) and not _WOMENS_TITLE.search(
+            str(listing.get("title") or ""))
+        lane_reason = _lane_reason(listing, search)
+        coat_text = lane_reason if _coat_needs_text(listing, search, lane_reason) else None
+        bag_text = lane_reason if _bag_needs_text(listing, search, lane_reason) else None
         # The catalogue currently exposes only the cover photo. Reuse the
         # public-page description fetch to collect its gallery preloads too,
         # and apply the same four-second floor before this Vinted request.
@@ -6816,6 +7002,7 @@ class VintedFastLane:
         # Perfume searches are the one women's lane he wants. Chip sets get
         # filed under Kids > Toys/Games, so poker only skips Women (earrings).
         top_catalog = (details.get("catalog_path") or [""])[0].lower()
+        listing["vinted_catalog_top"] = top_catalog
         blocked_tops = {"women"} if category == "poker-chips" else {"women", "kids"}
         if category == "gift":
             blocked_tops = {"kids"}
@@ -6846,6 +7033,9 @@ class VintedFastLane:
             ]
         if coat_text and not _DESC_SAYS_42.search(str(description or "")):
             return listing, None, coat_text
+        if bag_text and (not _LANE_LEATHER.search(str(description or ""))
+                         or _LANE_BAG_NOT.search(str(description or ""))):
+            return listing, None, bag_text
         if engine.has_excluded_single_e_shoe_width(search, listing):
             return listing, None, "configured shoe size has excluded E width"
         if not _fits_size_list(search, listing, category):
@@ -7422,6 +7612,7 @@ class VintedFastLane:
         state = self._state = _load_state(self.state_path)
         self._row_price = state.setdefault("row_prices", {})
         self._remember_judged_prices()
+        self._note_rules(state)
         lane_conn = engine.init_db(self.seen_db_path)
         main_conn = _main_seen_connection(
             self.main_seen_db_path, self.seen_db_path
@@ -7522,6 +7713,7 @@ class VintedFastLane:
                 )
                 if not self.dry_run:
                     new_items += self._price_cuts(lane_conn, items, new_items)
+                    new_items += self._second_looks(lane_conn, items, new_items, search, kind)
                 if new_items:
                     self.stats["new_items"] += len(new_items)
                     totals["new_items"] += len(new_items)
