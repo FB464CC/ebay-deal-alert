@@ -117,7 +117,7 @@ def test_an_offer_for_129_all_in_says_nothing_about_175(tmp_path):
         row, _pushes = _run(tmp_path, "Loro Piana wool overcoat plaid 42R", 180, "Loro Piana", COAT, 800,
                             size="42R", summary="Gray plaid wool overcoat")
     assert row["verdict"] == "OFFER_ALERTED"
-    assert "~$129 all-in" in sent[-1][1] and "over your $175 max" not in sent[-1][1]
+    assert "Pay ~$129" in sent[-1][1] and "Over your $175 max" not in sent[-1][1]
 
 
 # --- review/6: work bags too come round more often than Peter Millar -----------

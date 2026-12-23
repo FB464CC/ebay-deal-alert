@@ -8,9 +8,9 @@ import vinted_fast as fast
 
 
 @pytest.mark.parametrize("first,mean,paid,word", [
-    (75, 55, 21.89, "GREAT DEAL"),   # 11-27 Peter Millar sweater 10992251583: "STEAL", 60% off
-    (250, 187.5, 57.23, "GREAT DEAL"),  # 12-15 Loro Piana 11229357371: "STEAL", 69% off
-    (100, 135, 38.18, "STEAL"),      # 12-02 Purple Label 11064593465: the other way round
+    (75, 55, 21.89, "white_check_mark"),   # 11-27 Peter Millar sweater 10992251583: "STEAL", 60% off
+    (250, 187.5, 57.23, "white_check_mark"),  # 12-15 Loro Piana 11229357371: "STEAL", 69% off
+    (100, 135, 38.18, "fire"),      # 12-02 Purple Label 11064593465: the other way round
 ])
 def test_every_line_of_the_ping_rates_the_price_on_one_resale_number(first, mean, paid, word):
     rating, pct = engine.compute_deal_rating(paid, first)
@@ -27,7 +27,6 @@ def test_every_line_of_the_ping_rates_the_price_on_one_resale_number(first, mean
             mock.patch.object(engine, "telegram_mirror", return_value=None) as mirror:
         engine.send_alert(result)
     title, body = mirror.call_args.args[:2]
-    assert title.startswith(word + " ")
-    assert body.startswith(f"{result['vinted_conservative_discount_pct']}% off: ")
-    assert f"sells used ~${mean:g}"[:15] in body and f"~${first}" not in body
+    assert mirror.call_args.kwargs["tags"] == [word]
+    assert f"worth ~${mean:.0f} used" in body and f"~${first} " not in body
     assert result["deal_rating"] == rating  # the log keeps the first look's own rating

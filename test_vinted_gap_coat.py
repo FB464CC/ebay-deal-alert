@@ -130,7 +130,7 @@ def test_house_coat_over_its_bar_can_still_be_a_gap_coat(tmp_path):
     assert row["vinted_gap_retail"] == 1100 and row["vinted_gap_retail_source"] == "rough"
 
 
-def test_alert_text_leads_with_percent_off_new():
+def test_alert_text_shows_pay_new_and_used():
     result = {
         "listing": {"title": "Oakton wool overcoat 42R", "platform": "vinted", "size": "L",
                     "itemWebUrl": "https://www.vinted.com/items/1"},
@@ -144,9 +144,8 @@ def test_alert_text_leads_with_percent_off_new():
         post.return_value.status_code = 200
         engine.send_alert(result)
     title, body = mirror.call_args.args[:2]
-    assert title.startswith("COAT ~82% OFF NEW $60")
-    assert "~82% off new" in body
-    assert "~$73 all-in ($60 + $7 ship + fees), new ~$400 (AI guess), sells used ~$60 (AI guess)" in body
+    assert title == "$60 Oakton overcoat, L"
+    assert body.splitlines()[0] == "Pay ~$73 · new ~$400 · maybe worth ~$60 used"
     assert "Marginal" not in body
     assert engine.alert_urgency(result)[0] == 4
     assert engine.alert_urgency({**result, "vinted_gap_steal": True})[0] == 5
@@ -229,15 +228,15 @@ def test_over_175_pings_quietly_and_over_250_never(tmp_path):
     quick.assert_not_called()
     assert 175 < row["vinted_expected_paid"] < 250 and row["vinted_over_owner_max"] is True
     result = send.call_args.args[0]
-    assert any("over your $175 max" in n for n in fast._owner_notes(result))
+    assert any("Over your $175 max" in n for n in fast._owner_notes(result))
     assert engine.alert_urgency(result)[0] == 3
     with mock.patch.object(engine.requests, "post") as post, \
             mock.patch.object(engine, "telegram_mirror", return_value=True) as mirror:
         post.return_value.status_code = 200
         engine.send_alert(result)
     head, body = mirror.call_args.args[:2]
-    assert head.startswith("FYI over $175: COAT") and "STEAL" not in head
-    assert "over your $175 max" in body
+    assert head.startswith("$195 ") and mirror.call_args.kwargs["tags"] == ["warning"]
+    assert body.count("Over your $175 max") == 1 and body.splitlines()[1] == "Over your $175 max"
     send, _p, row = _coat(tmp_path / "b", title, 150, **kw)
     send.assert_called_once()
     assert not row.get("vinted_over_owner_max") and engine.alert_urgency(send.call_args.args[0])[0] >= 4

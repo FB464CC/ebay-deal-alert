@@ -7245,13 +7245,10 @@ class SendAlertRetailResaleLine(unittest.TestCase):
             "discount_pct": 84,
         }
         message = self._send_and_capture(result)
-        self.assertIn("!!! EXTREME WATCH DISCOUNT (84% under estimate)", message)
-        self.assertIn("counterfeit/misrepresentation red flag", message)
-        self.assertIn("not proof of a steal", message)
-        self.assertIn("bot cannot detect counterfeits", message)
-        self.assertLess(
-            message.index("EXTREME WATCH DISCOUNT"), message.index("resale ~$1400")
-        )
+        # Owner 12-23: both warnings are in the lines he reads, before the small print.
+        top = message.split("\n\n")[0].splitlines()
+        self.assertEqual(top[1], "Very cheap for this watch: could be fake, and not verified")
+        self.assertEqual(top[2], "The bot can't spot a fake watch: check serial and movement")
 
     def test_watch_below_extreme_threshold_keeps_standard_disclaimer_only(self):
         result = {
@@ -7308,14 +7305,13 @@ class SendAlertRetailResaleLine(unittest.TestCase):
 
         self.assertEqual(m.alert_urgency(unverified)[0], 2)
         self.assertEqual(unverified_headers["Priority"], "2")
-        self.assertIn("WATCH REVIEW", unverified_headers["Title"])
-        self.assertIn("AI counterfeit verdict is missing/unknown", unverified_message)
-        self.assertIn("low-priority review, not a vetted Steal", unverified_message)
+        self.assertTrue(unverified_headers["Tags"].startswith("warning"))
+        self.assertIn("could be fake, and not verified", unverified_message)
 
         self.assertEqual(m.alert_urgency(vetted)[0], 5)
         self.assertEqual(vetted_headers["Priority"], "5")
-        self.assertNotIn("WATCH REVIEW", vetted_headers["Title"])
-        self.assertNotIn("low-priority review", vetted_message)
+        self.assertIn("could be fake", vetted_message)
+        self.assertNotIn("not verified", vetted_message)
 
     def test_higher_description_disclosed_value_is_visible_as_unverified_claim(self):
         result = {

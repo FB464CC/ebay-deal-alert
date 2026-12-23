@@ -112,7 +112,7 @@ def test_pipeline_error_still_follows_up_a_fast_ping(tmp_path):
         with pytest.raises(RuntimeError):
             lane._process_queued_item(_row(5), SEARCH, None)
     assert ntfy.call_count == 1
-    assert ntfy.call_args.args[0].startswith("CHECK UNFINISHED")
+    assert "your call" in ntfy.call_args.args[1]
 
 
 def test_blocked_item_is_retried_not_followed_up(tmp_path):
@@ -160,7 +160,7 @@ def _offer(lane, conn, delivered):
     with (
         mock.patch.object(lane, "_ntfy", return_value=delivered),
         mock.patch.object(lane, "_counter_ceiling", return_value=None),
-        mock.patch.object(fast, "_alert_details", return_value=""),
+        mock.patch.object(fast, "_owner_notes", return_value=[]),
     ):
         sent = lane._send_offer_alert(conn, result, view, "message", "golf", {}, SEARCH,
                                       None, sanity)
@@ -298,12 +298,12 @@ def test_retried_outage_sends_one_not_checked_ping(tmp_path):
     outage = requests.exceptions.HTTPError(response=mock.Mock(status_code=503))
     with (
         mock.patch.object(lane, "_ntfy") as ntfy,
-        mock.patch.object(lane, "_followup_numbers", return_value=""),
+        mock.patch.object(lane, "_followup_numbers", side_effect=lambda _r, words, **_k: words),
     ):
         for _attempt in range(3):
             _unavailable(lane, conn, _strong_look(lane, True, outage))
     conn.close()
-    assert [c.args[0][:11] for c in ntfy.call_args_list] == ["NOT CHECKED"]
+    assert [c.args[1] for c in ntfy.call_args_list] == ["Couldn't check the photos: your call"]
 
 
 def test_deferred_item_is_picked_up_from_a_later_normal_poll(tmp_path, monkeypatch):

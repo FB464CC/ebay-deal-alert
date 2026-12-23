@@ -278,7 +278,8 @@ def test_fast_title_leads_with_price_size_and_value(tmp_path):
     with mock.patch.object(lane, "_ntfy") as ntfy:
         lane._maybe_instant_alert(result, "knitwear")
     title = ntfy.call_args.args[0]
-    assert title.startswith("FAST $20 L, sells ~$250: Brunello") and title.lower().count("cucinelli") == 1, title
+    assert title == "$20 Cucinelli cashmere sweater, L", title
+    assert "sells used ~$250" in ntfy.call_args.args[1].splitlines()[0]
 
 
 def test_brand_search_outage_falls_back_to_the_web_page_and_heals(tmp_path):

@@ -43,14 +43,13 @@ def test_a_days_old_account_under_50_dollars_still_pings_but_says_so(tmp_path):
     assert send.called  # a warning, never a block
     alert = send.call_args.args[0]
     assert alert["vinted_seller_note"] == "new, 0 reviews, account only ~0 days old"
-    assert "account only ~0 days old" in alert["vinted_alert_details"]
-    assert fast_pings[0].args[0].startswith("FAST ")
-    assert "NEW SELLER: account only ~0 days old." in fast_pings[0].args[1]
+    assert fast_pings[0].args[3] == "zap"
+    assert "New seller, account made today" in fast_pings[0].args[1]
     listing = {**alert["listing"], "platform": "vinted"}
     with mock.patch.object(engine.requests, "post"), \
             mock.patch.object(engine, "telegram_mirror", return_value=None) as mirror:
         engine.send_alert({**alert, "listing": listing})
-    assert "NEW ACCOUNT" in mirror.call_args.args[0]
+    assert "New seller, no reviews, account made today" in mirror.call_args.args[1]
 
 
 def test_an_older_account_reads_as_before(tmp_path):

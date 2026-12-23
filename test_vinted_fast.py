@@ -15,6 +15,7 @@ import requests
 
 import ebay_deal_alert as engine
 import platforms as marketplaces
+import alert_text
 import vinted_fast as fast
 
 
@@ -111,10 +112,10 @@ def test_verified_alert_price_line_is_rounded_to_cents(monkeypatch):
         engine.send_alert(result, feedback_item_id="vinted:123")
     body = post.call_args.kwargs["data"]
     body = body.decode("utf-8") if isinstance(body, bytes) else body
-    assert "$10 + $1.20 + tax = $11.87" in body, body
+    assert body.splitlines()[0].startswith("Pay ~$12") and "11.872" not in body, body
 
 
-def test_verified_vinted_alert_title_leads_with_rating_price_size_and_all_in(monkeypatch):
+def test_verified_vinted_alert_title_leads_with_price_name_and_size(monkeypatch):
     # The lock screen shows the title line; the size sat 5+ lines down the
     # body ("listed size M"), past where iOS cuts it. FAST pings already lead
     # with price and size; the verified alert said only "[VINTED] <title>".
@@ -125,7 +126,8 @@ def test_verified_vinted_alert_title_leads_with_rating_price_size_and_all_in(mon
     with mock.patch.object(engine.requests, "post") as post:
         engine.send_alert(result, feedback_item_id="vinted:123")
     title = post.call_args.kwargs["headers"]["Title"]
-    assert title.startswith("GREAT DEAL Peter Millar $20 M ~$24 all-in: Peter Millar")
+    assert title == "$20 Gamecocks polo, M"  # owner 12-23: read in a second
+    assert post.call_args.kwargs["data"].decode().startswith("Pay ~$24\n")
 
 
 def test_feedback_poll_records_valid_tap_and_advances_cursor(tmp_path, monkeypatch):
@@ -1409,13 +1411,14 @@ def test_instant_alert_only_for_luxury_apparel_at_giveaway_price(tmp_path, monke
         if expected:
             headers = post.call_args.kwargs["headers"]
             assert headers["Priority"] == "5"
-            assert headers["Title"].startswith("FAST ")
-            assert headers["Title"].startswith(f"FAST ${price:g} M")  # size survives iOS body truncation
+            assert headers["Tags"] == "zap"
+            assert headers["Title"].startswith(f"${price:g} ") and headers["Title"].endswith(", M")  # never cut
+            assert len(headers["Title"]) <= alert_text.TITLE_MAX
             # The owner's all-in includes 8% tax, not just list + fee + shipping.
             body = post.call_args.kwargs["data"]
             body = body.decode("utf-8") if isinstance(body, bytes) else body
-            all_in = (price + fast.engine.get_shipping_cost(_listing)) * 1.08
-            assert f"~${all_in:.0f} all-in" in body, (title, body)
+            assert f"Pay ~${(price * 1.05 + 0.70) * 1.08:.0f} + shipping" in body, (title, body)
+            assert alert_text.UNCHECKED in body
 
 
 def test_alert_watch_times_a_listing_leaving_the_feed(tmp_path, caplog):
@@ -1929,7 +1932,7 @@ def test_near_miss_of_any_brand_gets_an_offer_alert_not_a_buy_alert(tmp_path):
     send.assert_not_called()
     assert row["verdict"] == "OFFER_ALERTED"
     args = ntfy.call_args.args
-    assert args[0].startswith("OFFER Canali $69 (list $115)")
+    assert args[0].startswith("Offer $69 Canali") and "Listed at $115. Offer $69" in args[1]
     assert args[2] == "2"  # audit 11-23: offers no longer buzz
 
 
@@ -1938,7 +1941,7 @@ def test_offers_only_for_the_top_five_houses(tmp_path):
     row, ntfy, send = _run_offer(tmp_path, 115, 260, offer_brands=fast.VINTED_OFFER_BRANDS)
     send.assert_not_called()
     assert row["verdict"] == "REJECTED"
-    assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
+    assert not any(c.args[0].startswith(("Offer", "Ask for")) for c in ntfy.call_args_list)
     assert fast.VINTED_OFFER_BRANDS == {"brunello cucinelli", "kiton", "loro piana", "brioni", "zegna"}
 
 
@@ -1949,7 +1952,7 @@ def test_good_deal_near_miss_that_only_works_at_half_gets_no_message_alert(tmp_p
     row, ntfy, send = _run_offer(tmp_path, 115, 180)
     send.assert_not_called()
     assert row["verdict"] == "REJECTED"
-    assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
+    assert not any(c.args[0].startswith(("Offer", "Ask for")) for c in ntfy.call_args_list)
 
 
 def test_offer_checks_leave_half_the_strong_looks_for_buy_alerts(tmp_path):
@@ -1981,7 +1984,7 @@ def test_near_miss_below_the_list_floor_gets_no_offer_or_message(tmp_path, monke
     row, ntfy, send = _run_offer(tmp_path, 115, 180)
     send.assert_not_called()
     assert row["verdict"] != "OFFER_ALERTED"
-    assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
+    assert not any(c.args[0].startswith(("Offer", "Ask for")) for c in ntfy.call_args_list)
 
 
 def test_cheap_top_gets_a_message_alert_but_cheap_pants_do_not(tmp_path):
@@ -1990,12 +1993,13 @@ def test_cheap_top_gets_a_message_alert_but_cheap_pants_do_not(tmp_path):
     # 80% offer, and passes at a $13 message. Pants keep the $25 floor.
     row, ntfy, _send = _run_offer(tmp_path, 24.8, 54, "Isaia polo", "other")
     assert row["verdict"] == "OFFER_ALERTED"
-    assert ntfy.call_args.args[0].startswith("MESSAGE Canali $13 (list $24.8)")
+    assert ntfy.call_args.args[0].startswith("Ask for $13 Canali")
+    assert 'Listed at $24.80. Message: "I can do $13"' in ntfy.call_args.args[1]
 
     (tmp_path / "p").mkdir()
     row, ntfy, _send = _run_offer(tmp_path / "p", 24.8, 54, "Canali pants", "other")
     assert row["verdict"] != "OFFER_ALERTED"
-    assert not any(c.args[0].startswith(("OFFER", "MESSAGE")) for c in ntfy.call_args_list)
+    assert not any(c.args[0].startswith(("Offer", "Ask for")) for c in ntfy.call_args_list)
 
 
 def test_offer_that_still_fails_at_half_stays_rejected(tmp_path):
@@ -2222,6 +2226,7 @@ def test_identical_title_and_price_batch_is_rejected_before_ai(tmp_path, first_a
     with (
         mock.patch.object(engine, "check_photos_with_gemini", return_value=None) as photo,
         mock.patch.object(lane, "_run_vinted_prescreen", return_value=None),
+        mock.patch.object(lane, "_maybe_instant_alert", return_value=False),  # a FAST ping counts as alerted
     ):
         # Brand-feed rows carry only user.id, never the login.
         for user_id in (7, 7, 8):
@@ -2443,14 +2448,14 @@ def test_cloth_mill_suits_and_followup_numbers(tmp_path):
     text = lane._followup_numbers({
         "listing": {"title": "x", "shippingOptions": [{"shippingCost": {"value": 5.0}}]},
         "item_price": 23, "estimated_retail_price": 900, "estimated_resale_value": 120,
-    })
-    assert "$23 list" in text and "retail ~$900" in text and "resale ~$120" in text
+    }, "may be fake", skip=True)
+    assert text.splitlines()[:2] == ["May be fake", "Pay ~$30 · maybe worth ~$120 used"] and "new ~$900" in text
     sent = []
     lane._ntfy = lambda *a, **k: sent.append(a)
     lane._instant_pinged.add("vinted:55")
     lane._followup_if_silent({"id": 55, "title": "Brioni shirt"})
     lane._followup_if_silent({"id": 55, "title": "Brioni shirt"})
-    assert len(sent) == 1 and sent[0][0].startswith("CHECK UNFINISHED")
+    assert len(sent) == 1 and "your call" in sent[0][1] and sent[0][0].startswith("Brioni shirt")
 
 
 def test_alert_says_when_shipping_is_assumed():
@@ -3273,10 +3278,10 @@ def test_instant_alerted_item_that_fails_gets_quiet_skip_followup(tmp_path, monk
             mock.patch.object(engine, "telegram_mirror", return_value=False) as mirror:
         lane._finish(conn, result, listing["itemId"], "fp", 10, "AI resale $15 below floor")
     headers = post.call_args.kwargs["headers"]
-    assert headers["Title"].startswith("SKIP: ") and headers["Priority"] == "2"
+    assert headers["Title"].startswith("SKIP $10 Zegna") and headers["Priority"] == "2"
     # 12-18: the SKIP follows the FAST ping to Telegram, without a sound.
-    assert mirror.call_args.args[0].startswith("SKIP: ") and mirror.call_args.kwargs["silent"] is True
-    assert b"worth only ~$15 used" in post.call_args.kwargs["data"]
+    assert mirror.call_args.args[0].startswith("SKIP ") and mirror.call_args.kwargs["silent"] is True
+    assert b"Worth only ~$15 used" in post.call_args.kwargs["data"]
     conn.close()
 
 
@@ -3602,11 +3607,10 @@ def test_vinted_apparel_alert_starts_with_required_strict_summary(monkeypatch):
         engine.send_alert(result)
     message = post.call_args.kwargs["data"].decode("utf-8")
     lines = message.splitlines()
-    # Owner 12-22: a shorter ping, nine lines down to five at most.
-    assert lines[0] == "88% off: ~$19.44 all-in ($18 + free ship + fees), sells used ~$110"
-    assert lines[1] == "Buy now at list. An offer risks losing it."
-    assert lines[2].startswith("Tag says L") and "| excellent" in lines[2]
-    assert len(lines) == 3
+    # Owner 12-23: one line to read, then the small print.
+    assert lines[0] == "Pay ~$19 · maybe worth ~$110 used" and lines[1] == ""
+    assert lines[2] == '"Peter Millar Crown Crafted Cashmere Quarter Zip"' and lines[3] == "tag says L · excellent"
+    assert len(lines) == 4
 
 
 def test_web_catalog_items_parse_route_and_brand_title(tmp_path):
@@ -4227,7 +4231,7 @@ def test_offer_alert_sanity_check_runs_beside_the_strong_look(tmp_path):
     conn.close()
     assert seen == [True]
     assert sanity_mock.call_count == 1
-    assert ntfy.call_args.args[0].startswith("OFFER Canali")
+    assert ntfy.call_args.args[0].startswith("Offer $69 Canali")
 
 
 def test_gamecock_title_is_not_rejected_for_a_generic_collegiate_photo_summary(tmp_path):
@@ -4390,26 +4394,24 @@ def test_alert_details_line_names_seller_size_fabric_and_resale_basis():
         "vinted_fabric_tag": "100% cashmere",
         "vinted_price_table": True,
     }
-    assert fast._alert_details(result) == (
-        "seller 4.9/5 (12 reviews) | tag: 100% cashmere | back crown: not shown"
-    )
-    result["peter_millar_back_crown_visible"] = False
-    assert "back crown: NO" in fast._alert_details(result)
+    assert alert_text.small_print(result, result["listing"]) == [
+        '"Peter Millar polo"', "seller 4.9/5 (12 reviews) · 100% cashmere"]
+    result["peter_millar_back_crown_visible"] = True
+    assert "crown on the back" in alert_text.small_print(result, result["listing"])[1]
     assert fast._resale_basis(result) == "real sold prices"
-    assert fast._alert_details({"listing": {}}) == "" and fast._resale_basis({"listing": {}}) == "AI estimate"
+    assert alert_text.small_print({}, {}) == ["", ""] and fast._resale_basis({"listing": {}}) == "AI estimate"
 
 
 def test_buy_alert_carries_the_details_line(monkeypatch):
     listing, result = _listing_and_result()
-    result["vinted_alert_details"], result["vinted_resale_basis"] = "seller 5.0/5", "AI estimate"
+    result["vinted_seller_note"], result["vinted_resale_basis"] = "5.0/5 (3 reviews)", "AI estimate"
     response = mock.Mock(status_code=200)
     response.raise_for_status.return_value = None
     monkeypatch.setenv("NTFY_TOPIC", "test-topic")
     with mock.patch.object(engine.requests, "post", return_value=response) as post:
         engine.send_alert(result)
-    assert post.call_args.kwargs["data"].decode("utf-8").splitlines()[-1] == (
-        "seller 5.0/5 | resale: AI estimate"
-    )
+    body = post.call_args.kwargs["data"].decode("utf-8")
+    assert "seller 5.0/5 (3 reviews)" in body.splitlines()[-1] and "sells used" not in body
 
 
 def test_gamecock_pieces_are_worth_more_and_may_cost_up_to_half_of_resale():

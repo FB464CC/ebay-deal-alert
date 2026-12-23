@@ -106,7 +106,7 @@ def test_a_great_deal_at_list_pings_as_an_offer_when_the_offer_is_a_steal(tmp_pa
     send.assert_not_called()
     assert row["verdict"] == "OFFER_ALERTED", row["reason"]
     args = ntfy.call_args.args
-    assert args[0].startswith("OFFER") and args[2] == "4"  # buzzes, unlike other offers
+    assert args[0].startswith("Offer") and args[2] == "4"  # buzzes, unlike other offers
     assert ntfy.call_args.kwargs["silent_mirror"] is False
 
 

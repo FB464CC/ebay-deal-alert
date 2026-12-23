@@ -62,12 +62,12 @@ def _pinged(tmp_path, title, price, sid, shipping, *, strong=None, brand="Canali
 
 def test_the_buyer_fee_is_not_called_shipping(tmp_path):
     first = _pinged(tmp_path, "Loro Piana cashmere sweater grey", 45, "vinted-loro-piana", 0.0, brand="Loro Piana")[0]
-    assert "($45 + free ship + fees)" in first
+    assert first.startswith("Pay ~$52 · ") and "ship" not in first
 
 
-def test_a_coat_with_guessed_shipping_still_fits_in_five_lines(tmp_path):
+def test_a_coat_with_guessed_shipping_says_so_in_the_small_print(tmp_path):
     lines = _pinged(tmp_path, "Canali wool overcoat navy", 45, "vinted-overcoat", None)
-    assert len(lines) <= 5 and "guessed ship" in lines[0], lines
+    assert lines.index("") <= 4 and "shipping is a guess" in "\n".join(lines[lines.index(""):]), lines
 
 
 def test_no_label_ping_says_ask_and_not_buy_now(tmp_path):
@@ -77,7 +77,7 @@ def test_no_label_ping_says_ask_and_not_buy_now(tmp_path):
         strong={"vinted_strong_brand_label_visible_and_consistent": False,
                 "vinted_strong_counterfeit_indicators": True,
                 "vinted_strong_counterfeit_reason": "No brand label is visible to verify authenticity."}))
-    assert "Ask the seller for a photo of the brand label before you buy." in body
+    assert body.splitlines()[1] == "No brand label in the photos: ask for one first"
     assert "Buy now" not in body
 
 
@@ -93,8 +93,8 @@ def test_offer_ping_names_where_its_resale_came_from(tmp_path):
     with mock.patch.object(fast.VintedFastLane, "_ntfy") as ntfy:
         _run(tmp_path, _item("Loro Piana cashmere sweater navy", 80, "Loro Piana", size="L"), search,
              ai_resale=200, tag="L")
-    offer = next(c.args for c in ntfy.call_args_list if c.args[0].startswith("OFFER"))
-    assert "resale ~$200 (AI estimate, sold-price table says $300)" in offer[1]
+    offer = next(c.args for c in ntfy.call_args_list if c.args[0].startswith("Offer"))
+    assert "maybe worth ~$200 used" in offer[1]  # an AI guess is worded as one
 
 
 def test_one_block_over_midnight_sends_one_message(tmp_path):

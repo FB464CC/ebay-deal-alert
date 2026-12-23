@@ -5,6 +5,7 @@ from unittest import mock
 import pytest
 
 import ebay_deal_alert as engine
+import alert_text
 import vinted_fast as fast
 from test_recs_1203_vinted import _pm_view
 
@@ -36,7 +37,7 @@ def test_a_far_cheaper_cut_label_piece_still_pings_and_says_so():
     assert _veto(view) is None and _veto(view) is None  # halved once, not twice
     assert view["vinted_conservative_resale_value"] == 90
     assert view["estimated_resale_value"] == 100
-    assert "MAKER LABEL CUT OUT" in fast._alert_details(view)
+    assert alert_text.LABEL_CUT in fast._owner_notes(view)
     assert engine.alert_urgency({**view, "listing": {**view["listing"], "platform": "vinted"}})[0] == 4
 
 
@@ -56,14 +57,14 @@ def test_what_counts_as_a_cut_label(text, cut):
 def test_any_maker_with_no_label_in_the_photos_says_so_up_front():
     view = _view("", label=False)
     view.update(price=10.96, shipping_cost=1.15)
-    assert "no brand label in photos: ask the seller" in fast._alert_details(view)
+    assert alert_text.NO_LABEL in fast._owner_notes(view)
     view["listing"].update(platform="vinted", itemWebUrl="https://www.vinted.com/items/1")
-    for extra, words in ({}, "NO LABEL SHOWN"), ({"vinted_label_cut": True}, "LABEL CUT OUT"):
+    for extra, words in ({}, "No brand label in the photos"), ({"vinted_label_cut": True}, alert_text.LABEL_CUT):
         with mock.patch.object(engine.requests, "post") as post, \
                 mock.patch.object(engine, "telegram_mirror", return_value=True) as mirror:
             post.return_value.status_code = 200
             engine.send_alert({**view, **extra})
-        assert words in mirror.call_args.args[0]
+        assert mirror.call_args.args[1].splitlines()[1].startswith(words)
 
 
 def test_the_photo_check_is_asked_about_a_cut_label():
@@ -86,5 +87,5 @@ def test_seller_unsure_is_valued_at_half_and_said_up_front():
     view = _view("I believe it's Zegna, great condition", resale=200, strong=160)
     assert _veto(view) is None and view["vinted_seller_unsure"] and not view.get("vinted_label_cut")
     assert view["vinted_conservative_resale_value"] == 90
-    assert "SELLER ISN'T SURE" in fast._alert_details(view)
+    assert alert_text.BRAND_UNSURE in fast._owner_notes(view)
     assert "seller unsure" in _veto(_view("I believe it's Zegna"))

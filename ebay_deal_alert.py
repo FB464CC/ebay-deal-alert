@@ -28,6 +28,8 @@ import sys
 import threading
 import time
 import requests
+
+import alert_text
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -8929,11 +8931,13 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 
-def _telegram_send(text, url=None, image_url=None, silent=False, on_sent=None):
+def _telegram_send(text, url=None, image_url=None, silent=False, on_sent=None, entities=None):
     # Owner 12-03 (sweep rec #22): the public Actions log gets only the first
     # word (the tier), never the listing title.
     api = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
     extra = {"disable_notification": "true"} if silent else {}
+    if entities:
+        extra["entities"] = json.dumps(entities)  # the bold headline
     if url:
         # 12-08: a button first asks "Open this link?"; a plain link doesn't.
         text = f"{text[:3500]}\n{url}"
@@ -8972,7 +8976,7 @@ def _telegram_send(text, url=None, image_url=None, silent=False, on_sent=None):
     return sent
 
 
-def telegram_mirror(title, message, url=None, image_url=None, silent=False):
+def telegram_mirror(title, message, url=None, image_url=None, silent=False, tags=()):
     """Best-effort copy of an alert to Telegram on a background thread.
 
     Returns the (truthy) thread; ``thread.sent`` gets True once the text is
@@ -8981,8 +8985,10 @@ def telegram_mirror(title, message, url=None, image_url=None, silent=False):
     if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID):
         return False
     sent = []
+    # Owner 12-23: headline in bold, then the link, then the small print.
+    text, entities = alert_text.telegram(title, message, url, alert_text.icon(tags))
     thread = threading.Thread(
-        target=_telegram_send, args=(f"{title}\n{message}", url, image_url, silent, sent.append),
+        target=_telegram_send, args=(text, None, image_url, silent, sent.append, entities),
         daemon=True,
     )
     thread.sent = sent
@@ -10612,16 +10618,21 @@ def alert_urgency(result):
     # steals sell in minutes and these already cleared every bar, so wake him.
     if (result.get("listing") or {}).get("platform") == "vinted":
         if result.get("vinted_over_owner_max"):
-            return 3, ["coat"]  # owner 12-21: over $175 is only "nice to know"
+            return 3, ["warning"]  # owner 12-21: over $175 is only "nice to know"
         if result.get("vinted_label_cut") or result.get("vinted_seller_unsure"):
-            return 4, ["scissors"]  # owner 12-21: "theres no zegna tag ... that matters"
+            return 4, ["warning"]  # owner 12-21: "theres no zegna tag ... that matters"
+        # Outcomes 12-22, below: a risky seller is a catch on a coat too.
         if result.get("vinted_gap_coat") and not result.get("vinted_gap_steal"):
-            return 4, ["coat"]  # owner 12-21: only a true steal rings loudest
+            risky = alert_text.seller_catch(result.get("vinted_seller_note"))
+            return 4, ["warning" if risky else "white_check_mark"]  # owner 12-21: only a true steal rings loudest
         # Outcomes 12-22: 5 of 7 traced buys from 0-review sellers went bad. Still
         # pings, never blocked; the title already says NEW SELLER / SCAM RISK.
         if str(result.get("vinted_seller_note") or "").startswith(("SCAM", "new")):
             return 4, ["warning"]
-        return 5, ["fire", "white_check_mark"]
+        if alert_text.catches(result):
+            return 5, ["warning"]
+        steal = result.get("vinted_gap_steal") or _shown_deal(result)[0] == "Steal"
+        return 5, ["fire" if steal else "white_check_mark"]
     if result.get("is_ending_soon_auction"):
         return 5, ["alarm_clock", "rotating_light"]
     if result.get("golf_delivery_path") == "catalog-steal":
@@ -10860,7 +10871,95 @@ def vinted_feedback_actions(url, item_id):
     ])
 
 
-def send_alert(result, *, feedback_item_id=None):
+def _shown_deal(result):
+    """(rating, resale) as the bar judged them. Audit 12-21: the bar judges the mean of the
+    two looks, but the ping still showed the first look's rating ("STEAL" at 60%)."""
+    rating, resale = result.get("deal_rating"), result.get("estimated_resale_value")
+    if result.get("vinted_strict_apparel") and not result.get("vinted_gap_coat"):
+        mean_rating, _pct = compute_deal_rating(
+            result.get("vinted_expected_paid") or result.get("price"),
+            result.get("vinted_conservative_resale_value"),
+        )
+        if mean_rating is not None:
+            return mean_rating, result["vinted_conservative_resale_value"]
+    return rating, resale
+
+
+def _vinted_alert_text(result):
+    """(title, body) of a checked Vinted ping. Layout and wording: alert_text.py."""
+    listing = result["listing"]
+    pay = result.get("vinted_expected_paid")
+    pay = result.get("price") if pay is None else pay
+    sold, retail = result.get("vinted_gap_used"), _sane_ai_price(result.get("estimated_retail_price"))
+    if result.get("vinted_gap_coat"):
+        value = alert_text.value_line(
+            pay, sold or _sane_ai_price(result.get("estimated_resale_value")), sure=bool(sold),
+            new=result.get("vinted_gap_retail"))
+        retail = None
+    else:
+        value = alert_text.value_line(
+            pay, _sane_ai_price(_shown_deal(result)[1]),
+            sure=str(result.get("vinted_resale_basis") or "").startswith("real sold prices"))
+    extra, lines = [], str(result.get("listing_age_note") or "").splitlines()
+    if _is_watch_result(result):
+        state = watch_extreme_discount_delivery_state(result)
+        if state:
+            extra.append("Very cheap for this watch: could be fake"
+                         + ("" if state == "vetted" else ", and not verified"))
+        extra.append("The bot can't spot a fake watch: check serial and movement")
+        claimed = _format_estimated_usd(result.get("watch_description_disclosed_value"))
+        if claimed:
+            lines.append(f"seller claims it is worth ~${claimed}: not counted")
+    found = alert_text.catches(result, result.get("vinted_owner_notes"), extra)
+    if result.get("vinted_instant_alerted") and not found:
+        found = ["Checked now: photos and seller look fine"]
+    title = alert_text.headline(
+        result.get("item_price"), listing.get("title"),
+        None if result.get("vinted_brand_unnamed") else result.get("vinted_brand"), listing.get("size"),
+        alert_text.scam_lead(result))
+    return title, alert_text.compose(
+        value, found, result.get("vinted_fit_line") or "",
+        alert_text.small_print(result, listing, new=retail, lines=lines))
+
+
+def _car_alert_text(result):
+    """(title, body) of an eBay radar detector or dash cam ping, same layout."""
+    listing = result["listing"]
+    text = f"{listing.get('title')}\n{listing.get('description') or ''}"
+    stated = " ".join(hit.group(0).lower() for hit in CAR_ELECTRONICS_MISSING_ACCESSORY_SIGNAL.finditer(text))
+    missing = [part for part, key, words in (
+        ("power cord", "car_electronics_power_cord_included", r"cord|cable|charger|adapter"),
+        ("mount", "car_electronics_mount_included", r"mount|bracket|suction"),
+    ) if result.get(key) is False or re.search(words, stated)]
+    found = [f"May be missing {' and '.join(missing)}"] if missing else []
+    # Owner 12-02: "as is" alone is a note; with untested/not working/
+    # for parts/broken the pre-AI reject already stopped it.
+    if re.search(r"\bas[\s-]is\b", text, re.IGNORECASE):
+        found.append("Seller says sold as-is")
+    score, pct = result.get("seller_feedback_score"), result.get("seller_feedback_percentage")
+    pickup = _pickup_alert_location(listing)
+    price = result.get("item_price")
+    small = (
+        f'"{alert_text.cut(listing.get("title"), 90)}"',
+        " · ".join(filter(None, (
+            f"your cap ${result['car_electronics_cap']}" if result.get("car_electronics_cap") else None,
+            f"seller {score} feedback" + (f", {pct:g}% positive" if pct is not None else "")
+            if score is not None else None,
+        ))),
+        *str(result.get("listing_age_note") or "").splitlines(),
+        f"\U0001f4cd {pickup}" if pickup else "",
+    )
+    return (
+        f"{alert_text.money(result.get('price') if price is None else price)} "
+        + alert_text.cut(result["car_electronics_model_label"], 30),
+        alert_text.compose(
+            alert_text.value_line(result.get("price"), result.get("car_electronics_used_median"), sure=True),
+            found, "", small),
+    )
+
+
+def _plain_alert_text(result):
+    """(title, body) for golf and the other, mostly switched-off, lanes."""
     listing = result["listing"]
     title = listing.get("title", "")
     price = result.get("price")  # total landed cost: item + shipping
@@ -10874,8 +10973,7 @@ def send_alert(result, *, feedback_item_id=None):
     # description). The golf goal is a personal steal, not a flip, so the
     # label is just noise on golf alerts - drop it there only; every other
     # category's label is unchanged.
-    is_car = result.get("category") == "car-electronics"
-    profile_note = "" if is_golf or is_car else (" [fast-flip]" if profile == "fast" else " [slow-flip]")
+    profile_note = "" if is_golf else (" [fast-flip]" if profile == "fast" else " [slow-flip]")
 
     # Kept short deliberately - ntfy truncates long messages on the lock
     # screen. Tap-through already works via headers["Click"] = url, so
@@ -10893,76 +10991,9 @@ def send_alert(result, *, feedback_item_id=None):
         price_line = f"${price}{profile_note}"
     source = (listing.get("platform") or "ebay").upper()
     message = f"[{source}] {price_line} - {title}"
-    negotiation_line = None
-    if listing.get("platform") == "vinted":
-        expected_paid = result.get("vinted_expected_paid")
-        if expected_paid is not None:
-            # Audit 12-23: a SCAM RISK or over-his-max ping still said "Buy now at list".
-            if str(result.get("vinted_seller_note") or "").startswith("SCAM"):
-                negotiation_line = "SCAM RISK: check the seller before you pay."
-            elif result.get("vinted_over_owner_max"):
-                negotiation_line = "Over your $175 max. No rush."
-            elif result.get("vinted_ask_for_label"):
-                negotiation_line = "Ask the seller for a photo of the brand label before you buy."
-            else:
-                negotiation_line = "Buy now at list. An offer risks losing it."
-    # Audit 12-21: the bar judges the mean of the two looks, but the title and the
-    # last lines still showed the first look's rating and resale ("STEAL" at 60%).
     shown_rating = result.get("deal_rating")
     shown_pct = result.get("discount_pct")
     shown_resale = result.get("estimated_resale_value")
-    if result.get("vinted_strict_apparel") and not result.get("vinted_gap_coat"):
-        mean_rating, mean_pct = compute_deal_rating(
-            result.get("vinted_expected_paid") or price, result.get("vinted_conservative_resale_value")
-        )
-        if mean_rating is not None:
-            shown_rating, shown_pct = mean_rating, mean_pct
-            shown_resale = result["vinted_conservative_resale_value"]
-    if result.get("vinted_strict_apparel"):
-        # Owner 12-22: five short lines instead of nine; the title above already
-        # carries the rating, brand, price, size and name.
-        vinted_expected = result.get("vinted_expected_paid")
-        if vinted_expected is None:
-            vinted_expected = price
-        cost = f"~${_money_without_noise(vinted_expected)} all-in"
-        if item_price is not None and shipping_cost is not None:
-            ship = f"${_money_without_noise(shipping_cost)} ship" if shipping_cost else "free ship"
-            cost += f" (${_money_without_noise(item_price)} + {result.get('vinted_ship_words') or ship} + fees)"
-        gap_pct = result.get("vinted_gap_off_retail_pct")
-        if result.get("vinted_gap_coat"):
-            # Owner 12-21: gap coats are ranked by % off new; resale is context.
-            # 12-21: real store and sold prices where we have them, a guess called a guess.
-            retail_source = result.get("vinted_gap_retail_source") or "AI guess"
-            sold = result.get("vinted_gap_used")
-            used = _format_estimated_usd(sold or result.get("estimated_resale_value"))
-            message = (
-                f"{'' if retail_source == 'store price' else '~'}{gap_pct}% off new: {cost}, "
-                f"new ~${_money_without_noise(result.get('vinted_gap_retail'))} ({retail_source})"
-                + (f", sells used ~${used} ({'eBay sold' if sold else 'AI guess'})" if used else "")
-            )
-        else:
-            basis = result.get("vinted_resale_basis")
-            retail = _format_estimated_usd(result.get("estimated_retail_price"))
-            message = (
-                f"{result.get('vinted_conservative_discount_pct')}% off: {cost}, sells used "
-                f"~${_money_without_noise(result.get('vinted_conservative_resale_value'))}"
-                + (f" ({basis})" if basis else "") + (f", new ~${retail}" if retail else "")
-            )
-        if result.get("vinted_fit_line"):
-            message += f"\n{result['vinted_fit_line']}"
-        if negotiation_line:
-            message += f"\n{negotiation_line}"
-        tag, listed = result.get("vinted_strong_size_on_tag"), listing.get("size")
-        message += "\n" + " | ".join(filter(None, (
-            (f"Tag says {tag}" if tag else "No size tag readable") + (f", listed {listed}" if listed else ""),
-            result.get("vinted_strong_condition_grade") or None,
-            result.get("vinted_alert_details"),
-        )))
-    elif negotiation_line:
-        message += f"\n{negotiation_line}"
-    if result.get("vinted_alert_details") and not result.get("vinted_strict_apparel"):
-        basis = result.get("vinted_resale_basis")
-        message += f"\n{result['vinted_alert_details']}" + (f" | resale: {basis}" if basis else "")
     if result.get("golf_delivery_path") == "catalog-steal":
         ratio = result.get("golf_steal_ratio")
         off_pct = round((1 - float(ratio)) * 100) if _finite_number(ratio) else 0
@@ -10974,33 +11005,6 @@ def send_alert(result, *, feedback_item_id=None):
             f"{piece_label}pc - ${_money_without_noise(price)} landed vs "
             f"~${_money_without_noise(catalog_value)} typical\n{message}"
         )
-    if is_car and result.get("car_electronics_model_label"):
-        message = (
-            f"STEAL: {result['car_electronics_model_label']} - "
-            f"${_money_without_noise(price)} all-in (cap ${result.get('car_electronics_cap')}, "
-            f"used median ~${result.get('car_electronics_used_median')})\n{message}"
-        )
-        stated_missing = " ".join(
-            hit.group(0).lower()
-            for hit in CAR_ELECTRONICS_MISSING_ACCESSORY_SIGNAL.finditer(
-                f"{title}\n{listing.get('description') or ''}"
-            )
-        )
-        missing = []
-        if result.get("car_electronics_power_cord_included") is False or re.search(
-            r"cord|cable|charger|adapter", stated_missing
-        ):
-            missing.append("power cord")
-        if result.get("car_electronics_mount_included") is False or re.search(
-            r"mount|bracket|suction", stated_missing
-        ):
-            missing.append("mount")
-        if missing:
-            message += f"\nnote: may be missing {' and '.join(missing)}"
-        # Owner 12-02: "as is" alone is a note; with untested/not working/
-        # for parts/broken the pre-AI reject already stopped it.
-        if re.search(r"\bas[\s-]is\b", f"{title}\n{listing.get('description') or ''}", re.IGNORECASE):
-            message += "\nnote: seller says sold as-is"
     if listing.get("platform") == "shopgoodwill":
         # currentPrice on a live auction is a floor that climbs until close,
         # not a purchase price - do not read it as the eBay-style fixed price.
@@ -11077,7 +11081,7 @@ def send_alert(result, *, feedback_item_id=None):
         )
 
     deal_rating = shown_rating
-    if deal_rating and not is_golf and not result.get("vinted_strict_apparel"):
+    if deal_rating and not is_golf:
         message += f"\n{deal_rating}"
         discount_pct = shown_pct
         if discount_pct is not None:
@@ -11159,9 +11163,6 @@ def send_alert(result, *, feedback_item_id=None):
                 f"\ntypical used price ~${resale_str} (AI estimate) "
                 f"vs asking ${asking_str}"
             )
-    elif result.get("vinted_strict_apparel"):
-        if len(title) > 50:  # the alert title cuts it there
-            message += f"\n{title}"
     elif retail_str or resale_str:
         parts = []
         if retail_str:
@@ -11200,9 +11201,6 @@ def send_alert(result, *, feedback_item_id=None):
         else:
             message += f"\nseller: {feedback_score} feedback"
 
-    # Sold comps are exposed as a native ntfy action below. Keeping the raw
-    # URL out of the body leaves the scarce lock-screen space for evidence.
-    verify_url = ebay_sold_comps_url(result.get("search_query"))
     # verdict is always "REVIEW" here (PASS results never reach send_alert -
     # they're filtered out by the steal-quality gate above), so a
     # verdict-based title was identical on every single push. Confirmed
@@ -11216,40 +11214,27 @@ def send_alert(result, *, feedback_item_id=None):
     review_state = watch_extreme_discount_delivery_state(result)
     title_prefix = f"[{source} WATCH REVIEW]" if review_state not in (None, "vetted") else f"[{source}]"
     alert_title = _ascii_safe_header(f"{title_prefix} {title[:60]}")
-    if listing.get("platform") == "vinted" and review_state in (None, "vetted"):
-        # The lock screen shows the title line, and iOS cuts the body before
-        # the size line. Lead with what decides a buy, like the FAST pings do.
-        all_in = result.get("vinted_expected_paid")
-        all_in = price if all_in is None else all_in
-        head = " ".join(filter(None, (
-            "FYI over $175:" if result.get("vinted_over_owner_max") else None,
-            ("STEAL " if result.get("vinted_gap_steal") and not result.get("vinted_over_owner_max") else "")
-            + f"COAT {'' if result.get('vinted_gap_retail_source') == 'store price' else '~'}"
-              f"{result.get('vinted_gap_off_retail_pct')}% OFF NEW" if result.get("vinted_gap_coat")
-            else str(shown_rating or "DEAL").upper(),
-            None if result.get("vinted_gap_coat") or result.get("vinted_brand_unnamed")
-            else result.get("vinted_brand"),
-            f"${item_price:g}" if _finite_number(item_price) else None,
-            listing.get("size"),
-            f"~${float(all_in):.0f} all-in" if _finite_number(all_in) else None,
-            "LABEL CUT OUT" if result.get("vinted_label_cut")
-            else "SELLER UNSURE OF BRAND" if result.get("vinted_seller_unsure")
-            else "NO LABEL SHOWN" if result.get("vinted_strong_brand_label_visible_and_consistent") is False
-            else None,
-            # The seller flag sat 6 lines down the body, past the iOS cut.
-            "SCAM RISK" if str(result.get("vinted_seller_note") or "").startswith("SCAM")
-            else "NEW ACCOUNT" if "account only ~" in str(result.get("vinted_seller_note") or "")
-            else "NEW SELLER" if str(result.get("vinted_seller_note") or "").startswith("new")
-            else "LOW-RATED" if str(result.get("vinted_seller_note") or "").startswith("LOW")
-            else None,
-        )))
-        alert_title = _ascii_safe_header(f"{head}: {title[:50]}")
+    return alert_title, message
+
+
+def send_alert(result, *, feedback_item_id=None):
+    listing = result["listing"]
+    url = listing.get("itemWebUrl", "")
+    image_url = (listing.get("image") or {}).get("imageUrl")
+    if listing.get("platform") == "vinted":
+        alert_title, message = _vinted_alert_text(result)
+    elif result.get("category") == "car-electronics" and result.get("car_electronics_model_label"):
+        alert_title, message = _car_alert_text(result)
+    else:
+        alert_title, message = _plain_alert_text(result)
+    # Sold comps are a native ntfy action below: a raw URL in the body costs lock-screen space.
+    verify_url = ebay_sold_comps_url(result.get("search_query"))
 
     priority, tags = alert_urgency(result)
 
     click_url = vinted_browser_url(url)
     headers = {
-        "Title": alert_title,
+        "Title": _ascii_safe_header(alert_title),
         "Click": click_url,
         "Tags": ",".join(tags),
         "Priority": str(priority),
@@ -11268,7 +11253,7 @@ def send_alert(result, *, feedback_item_id=None):
         headers["Actions"] = "; ".join(actions)
     if image_url:
         headers["Attach"] = image_url
-    mirrored = telegram_mirror(alert_title, message, click_url, image_url)
+    mirrored = telegram_mirror(alert_title, message, click_url, image_url, tags=tags)
     last_exc = None
     for attempt in range(3):
         try:

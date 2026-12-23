@@ -23,7 +23,9 @@ def _zegna_sweater(tmp_path, ai=None, strong=None, title="Zegna Cashmere sweater
 
 
 def _alert_text(send):
-    return send.call_args[0][0]["vinted_alert_details"]
+    alert = {**send.call_args[0][0]}
+    alert["listing"] = {**alert["listing"], "platform": "vinted"}
+    return fast.engine._vinted_alert_text(alert)[1]
 
 
 # 1. Steal bar: conservative resale = mean of the two looks (was min).
@@ -86,7 +88,7 @@ def test_first_look_light_damage_alerts_with_note(tmp_path):
     _lane, _strong, send, row = _zegna_sweater(tmp_path, ai=ai)
     send.assert_called_once()
     assert row["delivered"] is True
-    assert "light damage: tiny spot on the left cuff" in _alert_text(send)
+    assert "Light damage: tiny spot on the left cuff" in _alert_text(send)
 
 
 def test_first_look_real_damage_still_blocks(tmp_path):
@@ -108,7 +110,7 @@ def test_strong_fair_grade_with_light_flaws_alerts_with_note(tmp_path):
     strong = _passing_strong_result(150, condition_grade="fair", flaws_found=["light pilling"])
     _lane, _strong, send, _row = _zegna_sweater(tmp_path, strong=strong)
     send.assert_called_once()
-    assert "condition fair, light flaws only: light pilling" in _alert_text(send)
+    assert "Fair condition: light pilling" in _alert_text(send)
 
 
 def test_strong_fair_grade_with_real_flaws_still_blocks(tmp_path):
@@ -124,7 +126,7 @@ def test_low_rated_clothing_seller_alerts_with_note(tmp_path, monkeypatch):
     monkeypatch.setattr(fast, "fetch_vinted_seller_stats", lambda _uid: dict(low))
     _lane, _strong, send, _row = _zegna_sweater(tmp_path)
     send.assert_called_once()
-    assert "seller LOW-RATED 3.2/5 (32 reviews): pay in-app only" in _alert_text(send)
+    assert "Low-rated seller, 3.2/5 (32 reviews)" in _alert_text(send)
 
 
 def test_low_rated_watch_seller_still_blocked():
@@ -137,23 +139,23 @@ def test_french_cuffs_are_a_note():
     listing = {"title": "Ermenegildo Zegna Dress Shirt Mens 16.5 42 White French Cuff", "size": "16.5"}
     assert fast._menswear_shape_reason(listing, "zegna", "other") is None
     assert fast._ai_lone_tailoring_reason("white shirt with French cuffs", "other", listing, "zegna") is None
-    assert "French cuffs: needs cufflinks" in fast._alert_details({"listing": listing})
+    assert "French cuffs: needs cufflinks" in fast._owner_notes({"listing": listing})
     # Photo-only French cuffs also get the note.
     plain = {"listing": {"title": "Brioni shirt"}, "vinted_ai_summary": "white shirt, French cuffs"}
-    assert "French cuffs: needs cufflinks" in fast._alert_details(plain)
+    assert "French cuffs: needs cufflinks" in fast._owner_notes(plain)
 
 
 def test_vintage_french_cuff_shirt_still_blocked():
     listing = {"title": "Men's Vintage Brioni French Cuff Shirt Italy L", "size": "L"}
     assert fast._menswear_shape_reason(listing, "brioni", "other")
-    assert "French cuffs" not in fast._alert_details({"listing": {"title": "Brioni shirt"}})
+    assert fast._owner_notes({"listing": {"title": "Brioni shirt"}}) == []
 
 
 # 6. Full suit with an off pants waist: note when the jacket fits.
 def test_suit_with_off_waist_alerts_with_note():
     listing = {"title": "Brooks Brothers 346 Suit Blazer 40R Pants 39x30", "size": "40R"}
     assert fast._off_size_reason(listing, "tailoring") is None
-    assert "pants waist 39: needs tailoring" in fast._alert_details({"listing": listing})
+    assert "Pants waist 39: needs tailoring" in fast._owner_notes({"listing": listing})
 
 
 def test_lone_trousers_and_off_jacket_still_blocked():
@@ -163,7 +165,7 @@ def test_lone_trousers_and_off_jacket_still_blocked():
     off_jacket = {"title": "Canali suit 48R pants 38x30", "size": "48R"}
     assert fast._off_size_reason(off_jacket, "tailoring")
     fits = {"title": "Canali suit 42R pants 34x30", "size": "42R"}
-    assert "pants waist" not in fast._alert_details({"listing": fits})
+    assert fast._owner_notes({"listing": fits}) == []
 
 
 def test_suit_size_gate_eu_and_italian_short():

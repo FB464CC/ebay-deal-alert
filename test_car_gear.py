@@ -234,11 +234,10 @@ class Gate(unittest.TestCase):
         with mock.patch("requests.post", side_effect=capture_post):
             m.send_alert(result)
         message = captured["message"]
-        self.assertIn("STEAL: Uniden R3", message)
-        self.assertIn("used median ~$229", message)
-        self.assertIn("cap $135", message)
-        self.assertIn("note: may be missing mount", message)
-        self.assertIn("note: seller says sold as-is", message)
+        lines = message.splitlines()
+        self.assertEqual(lines[0], "Pay ~$100 · sells used ~$229")
+        self.assertEqual(lines[1:4], ["May be missing mount", "Seller says sold as-is", ""])
+        self.assertIn("your cap $135", message)
         self.assertNotIn("power cord", message)
         self.assertNotIn("flip", message)
 

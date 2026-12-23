@@ -55,8 +55,8 @@ def test_coats_and_suits_say_what_to_ask(title, description, line):
 def test_ask_line_is_near_the_top_and_replaces_the_vague_note():
     result = _result("Canali wool overcoat", search_id="vinted-canali")
     result["vinted_fit_line"] = fast._fit_line(result)
-    with mock.patch.object(fast, "_owner_notes", return_value=["listed only as L: ask if it is a 42"]):
-        assert "ask if it is a 42" not in fast._alert_details(result)
+    with mock.patch.object(fast, "_owner_notes", return_value=["Listed only as L: ask if it is a 42"]):
+        assert fast._ping_notes(result) == []
     assert _sent(result)[1].splitlines()[1].startswith("Ask: ")
 
 
@@ -65,18 +65,16 @@ def test_gap_coat_numbers_agree_and_the_source_is_vinted():
                      vinted_gap_retail=1200, vinted_gap_retail_source="AI guess", vinted_gap_used=149,
                      estimated_resale_value=90)
     body = _sent(result)[1]
-    assert "($23 + " in body and "new ~$1,200 (AI guess)" in body
-    assert "sells used ~$149 (eBay sold)" in body and "$90" not in body
-    assert "AI estimate only" not in fast._alert_details(result)
+    assert body.splitlines()[0] == "Pay ~$32 · new ~$1,200 · sells used ~$149" and "$90" not in body
 
 
 @pytest.mark.parametrize("extra, line", [
-    ({"vinted_seller_note": "SCAM RISK: 0-review seller"}, "SCAM RISK: check the seller before you pay."),
-    ({"vinted_over_owner_max": True}, "Over your $175 max. No rush."),
+    ({"vinted_seller_note": "SCAM RISK: 0-review seller"}, "SCAM RISK: no reviews"),
+    ({"vinted_over_owner_max": True}, "Over your $175 max"),
 ])
 def test_risky_or_over_max_pings_do_not_say_buy_now(extra, line):
-    body = _sent(_result("Canali sweater", **extra))[1]
-    assert "Buy now at list" not in body and line in body
+    title, body = _sent(_result("Canali sweater", **extra))
+    assert body.splitlines()[1] == line and title.startswith("SCAM? ") is line.startswith("SCAM")
 
 
 def test_no_made_up_premium_line():
@@ -89,12 +87,12 @@ def test_maker_name_is_the_house_not_the_ai_sentence():
     fast._vinted_brand_and_floor(result)
     result["vinted_alert_item"] = fast._vinted_item_label(result)
     title, body = _sent(result)
-    assert title.startswith("GREAT DEAL Ferragamo $64")
+    assert title.startswith("$64 Ferragamo ")
     assert "maker label is visible" not in title + body
     nameless = _result("Wool overcoat navy", visible_brand_evidence="A label is visible")
     fast._vinted_brand_and_floor(nameless)
     title, body = _sent(nameless)
-    assert title.startswith("GREAT DEAL $64") and "A label is visible" not in body
+    assert title == "$64 overcoat, L" and "A label is visible" not in body
 
 
 def test_zegna_name_is_not_split():
@@ -156,5 +154,5 @@ def test_check_unfinished_has_price_and_size_and_reaches_telegram(tmp_path):
     lane._instant_pinged.add("vinted:7")
     with mock.patch.object(lane, "_ntfy") as ntfy:
         lane._followup_if_silent({"id": 7, "title": "Zegna", "price": {"amount": "25"}, "size_title": "L"})
-    assert ntfy.call_args.args[1].endswith("\n$25 list · L")
+    assert ntfy.call_args.args[0] == "$25 Zegna, L"
     assert ntfy.call_args.kwargs["silent_mirror"] is True

@@ -51,7 +51,7 @@ def _run(tmp_path, title, price, brand, search, resale, *, size, desc="", summar
             mock.patch.object(engine.requests, "post") as post:
         lane._process_item(conn, None, _item(title, price, brand, size=size), search, None)
     conn.close()
-    pushes = [(c.kwargs["headers"]["Title"], c.kwargs["headers"]["Priority"]) for c in post.call_args_list
+    pushes = [(c.kwargs["headers"]["Title"] + "\n" + c.kwargs["data"].decode(), c.kwargs["headers"]["Priority"]) for c in post.call_args_list
               if "ntfy.sh" in c.args[0]]
     return json.loads((tmp_path / "l.jsonl").read_text(encoding="utf-8").splitlines()[-1]), pushes
 
@@ -63,7 +63,7 @@ def _run(tmp_path, title, price, brand, search, resale, *, size, desc="", summar
 def test_rejected_gap_coat_gets_a_logged_verdict_and_an_offer(tmp_path, title, price, brand):
     row, pushes = _run(tmp_path, title, price, brand, COAT, 800, size="42R", summary="Gray plaid wool overcoat")
     assert "plaid" in row["reason"] and row["verdict"] == "OFFER_ALERTED"
-    assert len(pushes) == 1 and pushes[0][0].startswith(("OFFER", "MESSAGE"))
+    assert len(pushes) == 1 and pushes[0][0].startswith(("Offer", "Ask for"))
 
 
 def test_coat_with_no_sold_row_never_gets_an_offer(tmp_path):
@@ -72,8 +72,8 @@ def test_coat_with_no_sold_row_never_gets_an_offer(tmp_path):
     assert row["verdict"] == "REJECTED" and not pushes
 
 
-@pytest.mark.parametrize("desc,words", [("tag cut out", "LABEL CUT OUT"),
-                                        ("I think the brand is Cucinelli", "SELLER UNSURE OF BRAND")])
+@pytest.mark.parametrize("desc,words", [("tag cut out", "Brand label is cut out"),
+                                        ("I think the brand is Cucinelli", "Seller isn't sure of the brand")])
 def test_offer_title_says_the_brand_cannot_be_proved(tmp_path, desc, words):
     row, pushes = _run(tmp_path, "Brunello Cucinelli cashmere sweater", 50, "Brunello Cucinelli", SWEATER, 300,
                        size="L", desc=desc, summary="cashmere sweater")
@@ -84,7 +84,7 @@ def test_live_path_sends_label_cut_and_coat_pings(tmp_path):
     (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
     _row, pushes = _run(tmp_path / "a", "Brunello Cucinelli cashmere sweater", 40, "Brunello Cucinelli", SWEATER, 300,
                         size="L", desc="tag cut out", summary="cashmere sweater")
-    assert pushes == [(mock.ANY, "4")] and "$40 L ~$49 all-in LABEL CUT OUT" in pushes[0][0]
+    assert pushes == [(mock.ANY, "4")] and pushes[0][0].splitlines()[2].startswith("Brand label is cut out")
     _row, pushes = _run(tmp_path / "b", "Brioni cashmere overcoat navy 42R", 195, "Brioni", COAT, 600,
                         size="42R", summary="Navy cashmere overcoat")
-    assert pushes == [(mock.ANY, "3")] and pushes[0][0].startswith("FYI over $175: COAT")
+    assert pushes == [(mock.ANY, "3")] and pushes[0][0].splitlines()[2] == "Over your $175 max"

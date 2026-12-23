@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+import alert_text
 import ebay_deal_alert as engine
 import platforms as marketplaces
 
@@ -4161,6 +4162,36 @@ def _gamecocks_close(result, value):
     )
 
 
+def _pay_before_postage(price):
+    """List price, Vinted's buyer fee and tax."""
+    return (price * 1.05 + 0.70) * (1 + engine.SALES_TAX_RATE)
+
+
+def _listing_shipping_known(listing):
+    return engine._sane_ai_price((listing or {}).get("vinted_shipping")) or 0.0
+
+
+def _gamecocks_polo_now(result):
+    """Owner 12-23: a Peter Millar Gamecocks polo at a price he pays goes out from the
+    feed row alone, before the photo and seller checks (his size is checked before this)."""
+    listing = result.get("listing") or {}
+    title = str(listing.get("title") or "")
+    price = engine._sane_ai_price(result.get("item_price"))
+    if (
+        price is None or result.get("vinted_brand_key") != "peter millar"
+        or not _VINTED_USC.search(title) or _VINTED_TROJANS.search(title)
+        or not _VINTED_POLO.search(title) or _PM_NOT_A_POLO.search(title)
+    ):
+        return False
+    # Postage is unknown until the page is read, and a guessed $5 would have priced out
+    # the 12-23 polo, which shipped free. The ping says "+ shipping" instead.
+    paid = _pay_before_postage(price) + _listing_shipping_known(listing) * (1 + engine.SALES_TAX_RATE)
+    return _gamecocks_close({**result, "vinted_expected_paid": paid}, VINTED_GAMECOCK_PM_POLO_VALUE)
+
+
+_VINTED_TROJANS = re.compile(r"\b(?:trojans?|southern cal(?:ifornia)?)\b", re.IGNORECASE)
+
+
 def _steal_fraction(result):
     if _is_kiton_shirt_in_size(result):
         return 0.65  # about $48 all-in on the $75 table value
@@ -4490,19 +4521,6 @@ def _halve_for_cut_label(result):
         result["deal_rating"], result["discount_pct"] = rating, discount
 
 
-def _title_flags(result):
-    """The buy ping's title warnings (engine.send_alert), for offer and message pings."""
-    note = str(result.get("vinted_seller_note") or "")
-    return " ".join(filter(None, (
-        "LABEL CUT OUT" if _label_cut(result)
-        else "SELLER UNSURE OF BRAND" if _seller_unsure(result)
-        else "NO LABEL SHOWN" if result.get("vinted_strong_brand_label_visible_and_consistent") is False
-        else None,
-        "SCAM RISK" if note.startswith("SCAM") else "NEW SELLER" if note.startswith("new")
-        else "LOW-RATED" if note.startswith("LOW") else None,
-    )))
-
-
 def _ask_for_label(result):
     return not _label_cut(result) and bool(result.get("vinted_no_label_note") or (
         result.get("vinted_strong_checked") is True
@@ -4517,27 +4535,27 @@ def _owner_notes(result):
     notes = []
     if (_lane_kind(result.get("search_id")) == "overcoat" and _letter_l_coat(listing)
             and not re.search(r"\d", str(result.get("vinted_strong_size_on_tag") or ""))):
-        notes.append("listed only as L: ask if it is a 42")
+        notes.append("Listed only as L: ask if it is a 42")
     if _coat_over_owner_max(result):
-        notes.append(f"over your ${VINTED_COAT_OWNER_MAX:g} max, just so you know")
+        notes.append(f"Over your ${VINTED_COAT_OWNER_MAX:g} max")
     if _VINTED_FRENCH_CUFF.search(f"{title} {result.get('vinted_ai_summary') or ''}"):
         notes.append("French cuffs: needs cufflinks")
     if _VINTED_SUIT.search(title) and _pants_waist_fits(listing) is False:
         waist = next((w for w in _stated_waists(str(listing.get("size") or ""), title)
                       if not 32 <= w <= 36), "off")
-        notes.append(f"pants waist {waist}: needs tailoring")
+        notes.append(f"Pants waist {waist}: needs tailoring")
     if result.get("vinted_light_damage"):
-        notes.append(f"light damage: {result['vinted_light_damage']}")
+        notes.append(alert_text.cut(f"Light damage: {result['vinted_light_damage']}", 90))
     if _label_cut(result):
-        notes.append("MAKER LABEL CUT OUT: can't prove the brand, valued at half")
+        notes.append(alert_text.LABEL_CUT)
     elif _seller_unsure(result):
-        notes.append("SELLER ISN'T SURE OF THE BRAND: valued at half")
+        notes.append(alert_text.BRAND_UNSURE)
     if _ask_for_label(result):
-        notes.append("no brand label in photos: ask the seller for a photo of it")
+        notes.append(alert_text.NO_LABEL)
     grade = result.get("vinted_strong_condition_grade")
     if grade in {"fair", "poor"}:
         flaws = ", ".join(map(str, result.get("vinted_strong_flaws_found") or []))
-        notes.append(f"condition {grade}, light flaws only: {flaws}")
+        notes.append(alert_text.cut(f"{grade.capitalize()} condition: {flaws}", 90))
     return notes
 
 
@@ -4627,21 +4645,20 @@ def _only_label_unphotographed(result):
     )
 
 
-def _alert_details(result):
-    """Owner 11-17: what a 10-second buy decision still lacked."""
-    listing = result.get("listing") or {}
+def _ping_notes(result):
+    """The owner notes a ping carries; the fit line already asks for the number that settles an L."""
     notes = _owner_notes(result)
-    if result.get("vinted_fit_line"):  # already asks for the number that settles it
-        notes = [n for n in notes if n != "listed only as L: ask if it is a 42"]
-    return " | ".join(filter(None, (
-        *notes,
-        f"seller {result['vinted_seller_note']}" if result.get("vinted_seller_note") else None,
-        f"tag: {result['vinted_fabric_tag']}" if result.get("vinted_fabric_tag") else None,
-        {True: "back crown: yes", False: "back crown: NO"}.get(
-            result.get("peter_millar_back_crown_visible"), "back crown: not shown")
-        if re.search(r"peter\s*millar", str(listing.get("title") or ""), re.I)
-        and engine.PETER_MILLAR_TOP_SIGNALS.search(str(listing.get("title") or "").lower()) else None,
-    )))
+    if result.get("vinted_fit_line"):
+        notes = [n for n in notes if n != "Listed only as L: ask if it is a 42"]
+    return notes
+
+
+def _ping_name(result, price, lead=""):
+    """"$17 Gamecocks polo, L": the first line of every Vinted ping."""
+    listing = result.get("listing") or {}
+    return alert_text.headline(
+        price, listing.get("title"), None if result.get("vinted_brand_unnamed") else result.get("vinted_brand"),
+        listing.get("size"), alert_text.scam_lead(result) + lead)
 
 
 def _merge_ai_result(result, ai_result, category):
@@ -5922,33 +5939,28 @@ class VintedFastLane:
             return False
         if view.get("vinted_no_label_note"):  # set by the veto on the view (rec #12)
             result["vinted_no_label_note"] = True
-        title = str(listing.get("title") or "")
         brand = (None if result.get("vinted_brand_unnamed") else result.get("vinted_brand")) or "Vinted"
-        size = listing.get("size")
         ask = f"${view['item_price']:.2f}".removesuffix(".00")  # "$17.4" read like a typo
-        how = (
-            f"Offer {ask}" if kind == "offer"
-            else f'Below the offer limit, so message the seller: "I can do {ask}"'
-        )
+        listed = f"Listed at {alert_text.money(result['item_price'])}"
+        how = f"{listed}. Offer {ask}" if kind == "offer" else f'{listed}. Message: "I can do {ask}"'
         loud = bool((search or {}).get("steal_only")) or _is_crown_crafted(result)
         ceiling = self._counter_ceiling(result, category, search)
         if ceiling is not None and ceiling >= view["item_price"]:
-            how += f". Take a counter up to ${ceiling}"
+            how += f", take up to ${ceiling}"
         result["vinted_fit_line"] = _fit_line(result)
-        if result["vinted_fit_line"]:
-            how += f"\n{result['vinted_fit_line']}"
+        basis = _resale_basis(view)
+        result["vinted_resale_basis"] = basis
+        # The view, so "over your $175 max" is about the price asked, not list.
+        asked = {**result, "vinted_expected_paid": view["price"], "vinted_over_owner_max": False}
+        found = alert_text.catches(asked, _ping_notes(asked))
+        value = alert_text.value_line(
+            view["price"], view["vinted_conservative_resale_value"], sure=basis.startswith("real sold prices"))
         delivered = self._ntfy(
-            f"{kind.upper()} {brand} {ask} (list ${result['item_price']:g})"
-            + (f" {size}" if size else "")
-            + (f" {_title_flags(result)}" if _title_flags(result) else "") + f": {title[:40]}",
-            f"{how}\n~${view['price']:.0f} all-in "
-            f"(ship ${_listing_shipping(listing):.2f}), resale "
-            f"~${view['vinted_conservative_resale_value']:.0f} ({_resale_basis(view)}). {title}\n"
-            "Not a steal at list. If they accept or counter, nothing is charged "
-            "until you press Buy now."
-            # The view, so "over your $175 max" is about the price asked, not list.
-            f"\n{_alert_details({**result, 'vinted_expected_paid': view['price']})}"
-            + (f"\n{_ship_note(listing)}" if _ship_note(listing) else ""),
+            _ping_name(result, view["item_price"], "Offer " if kind == "offer" else "Ask for "),
+            alert_text.compose(
+                f"{how}\n{value}", found, result["vinted_fit_line"],
+                alert_text.small_print(result, listing, lines=(
+                    "shipping is a guess" if _ship_note(listing) else "",))),
             # Audit 11-23: 74 offer/message pushes in 30 days, 0 feedback taps,
             # so offers stop buzzing; Telegram still gets them, silently.
             # Owner 11-24: a sneaker that an offer turns into a steal still pings.
@@ -5975,11 +5987,11 @@ class VintedFastLane:
 
     def _maybe_instant_alert(self, result, category):
         """Unverified ping for a luxury piece at a give-away price."""
-        if category not in VINTED_APPAREL_CATEGORIES or category in {
+        brand, floor = _vinted_brand_and_floor(result)
+        if (category not in VINTED_APPAREL_CATEGORIES and not _gamecocks_polo_now(result)) or category in {
             "neckwear", "leather-goods",
         } or _lane_kind(result.get("search_id")):
             return False
-        brand, floor = _vinted_brand_and_floor(result)
         price = engine._sane_ai_price(result.get("item_price"))
         listing = result.get("listing") or {}
         title = str(listing.get("title") or "")
@@ -6013,6 +6025,9 @@ class VintedFastLane:
             and price <= VINTED_PM_INSTANT_MAX_PRICE
             and engine.PETER_MILLAR_TOP_SIGNALS.search(title)
         )
+        # Owner 12-23: a $17 Gamecocks polo was in someone's checkout 20 s after the ping. "if i see
+        # it and im like meh I can always not buy, but if its slow, i cant buy it at all."
+        gamecocks = _gamecocks_polo_now(result)
         ceiling = floor * VINTED_INSTANT_ALERT_FRACTION
         elite_knit = bool(
             result.get("vinted_brand_key") in _VINTED_ELITE_SHIRT_BRANDS
@@ -6029,7 +6044,7 @@ class VintedFastLane:
         if str(listing.get("condition") or "").strip().casefold() == "satisfactory":
             return False
         if (
-            (not pm_top and (
+            (not pm_top and not gamecocks and (
                 floor < VINTED_INSTANT_MIN_FLOOR
                 or price is None
                 or price > ceiling
@@ -6067,7 +6082,7 @@ class VintedFastLane:
         ):
             return False  # past his $175 it is a quiet full alert, never a FAST ping
         if (
-            row is not None and not elite_knit and not pm_top
+            row is not None and not elite_knit and not pm_top and not gamecocks
             and (price * 1.05 + 0.70) * (1 + engine.SALES_TAX_RATE) > row[0] * VINTED_INSTANT_MAX_ROW_SHARE
         ):
             return False
@@ -6085,32 +6100,27 @@ class VintedFastLane:
             return False
         result["vinted_instant_alerted"] = True
         self._instant_pinged.add(listing.get("itemId"))
-        details = " · ".join(
-            str(part) for part in (listing.get("size"), listing.get("condition")) if part
-        )
-        fresh = _fresh_account_note(
+        fresh = alert_text.seller_catch(_fresh_account_note(
             result.get("vinted_user_id"), self._newest_user_id, self._user_rows_seen
-        )
+        ))
         # Shipping cost already carries the buyer fee; the owner's all-in adds 8% tax.
         all_in = (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)
-        message = (
-            f"~${all_in:.0f} all-in · {details}\n{title}\nNot checked yet: seller, photos."
-            + (f"\nNEW SELLER: {fresh}." if fresh else "")
-            + ("\nCheck photos: crown under the back collar, no club logo."
-               if pm_top else "")
-            # Owner 11-20: French cuffs / suit waist notes reach the FAST ping too.
-            + "".join(f"\n{note}" for note in _owner_notes(result))
-            + (f"\n{_ship_note(listing)}" if _ship_note(listing) else "")
-        )
+        guessed = bool(_ship_note(listing))
+        # Owner 11-20: French cuffs / suit waist notes reach the FAST ping too.
+        message = alert_text.compose(
+            alert_text.value_line(
+                _pay_before_postage(price) if guessed else all_in,
+                row[0] if row is not None else None, sure=True, plus_shipping=guessed),
+            [alert_text.UNCHECKED, *filter(None, (
+                fresh,
+                "Only the brand tag says Peter Millar: check the label"
+                if gamecocks and not _VINTED_PM_IN_TITLE.search(str(listing.get("sellerTitle") or title)) else "",
+                "Check for the crown under the back collar and no club logo" if pm_top else "",
+            )), *_owner_notes(result)],
+            small=alert_text.small_print(result, listing))
         logger.info("vinted-fast instant alert: $%g %s %s", price, brand, _item_hash(listing.get("itemId")))
         self._ntfy(
-            # iOS push cuts long bodies, so size goes in the title.
-            f"FAST ${price:g}"
-            + (f" {listing['size']}" if listing.get("size") else "")
-            + (f", sells ~${row[0]:g}" if row is not None else "")
-            + f": {brand} " + " ".join(re.sub(
-                re.escape(brand), "", _MAKER_FIRST_NAME.sub("", title), flags=re.IGNORECASE
-            ).split()).strip(" -:")[:40],
+            _ping_name(result, price),
             message, "5", "zap",
             listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
             item_id=listing.get("itemId"),
@@ -6489,12 +6499,12 @@ class VintedFastLane:
         if image_url and tags != "zap":
             headers["Attach"] = image_url
         note = self._age_line(item_id)
-        if note:
-            message = f"{note}\n{message}"
+        if note:  # small print
+            message += ("\n" if "\n\n" in message else "\n\n") + note
         mirrored = False
         if int(priority) >= 4 or silent_mirror:
             mirrored = engine.telegram_mirror(
-                title, message, headers.get("Click"), image_url, silent=silent_mirror,
+                title, message, headers.get("Click"), image_url, silent=silent_mirror, tags=tags,
             )
         # 11-16: a FAST ping died on one ntfy 429 with no second try (the full
         # alert path already retries).
@@ -6518,7 +6528,7 @@ class VintedFastLane:
         # a machine ntfy refuses all run lost them.
         if not mirrored:
             mirrored = engine.telegram_mirror(
-                title, message, headers.get("Click"), image_url, silent=int(priority) < 3,
+                title, message, headers.get("Click"), image_url, silent=int(priority) < 3, tags=tags,
             )
         if hasattr(mirrored, "join") and tags != "zap":  # the thread is truthy even when its send failed
             mirrored.join(timeout=25)
@@ -6696,17 +6706,15 @@ class VintedFastLane:
                 # full check" when the AI was down; nothing had failed.
                 if not repeat:  # a retried outage pings once
                     self._ntfy(
-                        f"NOT CHECKED: {str(listing.get('title') or '')[:50]}",
-                        "The AI check was down, so the bot could not verify this one. "
-                        "Judge it yourself.\n" + self._followup_numbers(result),
+                        _ping_name(result, result.get("item_price")),
+                        self._followup_numbers(result, "Couldn't check the photos: your call"),
                         "3", "warning", listing.get("itemWebUrl"),
                         item_id=listing.get("itemId"), silent_mirror=True,
                     )
             elif verdict != "OFFER_ALERTED" and not retry:
                 self._ntfy(
-                    f"SKIP: {str(listing.get('title') or '')[:50]}",
-                    f"Failed the full check: {_plain_skip(result) or verdict}\n"
-                    + self._followup_numbers(result),
+                    _ping_name(result, result.get("item_price"), "SKIP "),
+                    self._followup_numbers(result, _plain_skip(result) or verdict, skip=True),
                     "2", "x", listing.get("itemWebUrl"),
                     # 12-18: the FAST ping reaches Telegram, so its SKIP must too
                     # (a fake "Biani" Brioni shirt left the Telegram ping uncorrected).
@@ -6729,21 +6737,22 @@ class VintedFastLane:
             return
         self._followed_up.add(key)
         price = marketplaces._to_float((item.get("price") or {}).get("amount"))
-        facts = " · ".join(filter(None, (
-            f"${price:g} list" if price else None, str(item.get("size_title") or ""))))
+        named = {"listing": {"title": item.get("title"), "size": item.get("size_title")}}
+        _vinted_brand_and_floor(named)
         self._ntfy(
-            f"CHECK UNFINISHED: {str(item.get('title') or '')[:45]}",
-            "The full check stopped before a verdict (AI unavailable or run "
-            "ending). Judge this one yourself." + (f"\n{facts}" if facts else ""),
+            _ping_name(named, price),
+            "Couldn't finish checking it: your call",
             "2", "warning", f"https://www.vinted.com/items/{raw_id}",
             # Like SKIP: the FAST ping reached Telegram, so its follow-up must too.
             item_id=key, silent_mirror=True,
         )
 
-    def _followup_numbers(self, result):
+    def _followup_numbers(self, result, verdict, skip=False):
         """Owner 11-11: every FAST ping's follow-up says what the piece is
         worth, even when a rule rejected it before any photo check."""
         listing = result.get("listing") or {}
+        if result.get("estimated_resale_value") is None and _gamecocks_polo_now(result):
+            result = {**result, "estimated_resale_value": VINTED_GAMECOCK_PM_POLO_VALUE}  # his own number, no AI call
         if result.get("estimated_resale_value") is None and listing.get("title"):
             try:
                 ai = self._first_photo_check(
@@ -6757,23 +6766,19 @@ class VintedFastLane:
                     k: ai.get(k) for k in ("estimated_retail_price", "estimated_resale_value")
                 }}
         price = engine._sane_ai_price(result.get("item_price"))
-        parts = []
+        all_in = None
         if price is not None:
             all_in = (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)
-            parts.append(f"${price:g} list, ~${all_in:.0f} all-in")
-        for label, key in (
-            ("retail", "estimated_retail_price"),
-            ("resale", "estimated_resale_value"),
-            ("cautious resale", "vinted_conservative_resale_value"),
-        ):
-            value = engine._sane_ai_price(result.get(key))
-            if value:
-                parts.append(f"{label} ~${value:.0f}")
-        text = " · ".join(parts) or "no price estimate available"
+        used = engine._sane_ai_price(result.get("vinted_conservative_resale_value"))
+        used = used or engine._sane_ai_price(result.get("estimated_resale_value"))
+        value = alert_text.value_line(all_in, used)
+        # A skip leads with why; a "your call" leads with the money.
         # Audit 12-21: the FAST ping says "Not checked yet: seller", so its follow-up answers.
-        if result.get("vinted_seller_note"):
-            text += f"\nseller {result['vinted_seller_note']}"
-        return text
+        seller = alert_text.seller_catch(result.get("vinted_seller_note"))
+        verdict = alert_text.cut(verdict[:1].upper() + verdict[1:], 110)
+        top = (verdict, value, seller) if skip else (value, verdict, seller)
+        return alert_text.body(top, alert_text.small_print(
+            result, listing, new=engine._sane_ai_price(result.get("estimated_retail_price"))))
 
     def _brand_catalog_request(self, feed):
         """One request covering every brand id in the feed."""
@@ -8074,7 +8079,7 @@ class VintedFastLane:
         )))
         self._followed_up.add(listing.get("itemId"))
         result["vinted_fit_line"] = _fit_line(result)
-        result["vinted_alert_details"] = _alert_details(result)
+        result["vinted_owner_notes"] = _ping_notes(result)
         result["vinted_resale_basis"] = _resale_basis(result)
         result["vinted_ask_for_label"] = _ask_for_label(result)
         # shipping_cost also holds Vinted's buyer fee: "$1.05 ship" on a $7 shirt that ships free.

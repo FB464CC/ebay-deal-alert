@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 
+import alert_text
 import vinted_fast as fast
 from test_vinted_coat_bag_lanes import COAT
 from test_vinted_gap_coat import _coat
@@ -73,7 +74,7 @@ def test_only_a_missing_label_photo_is_a_ping_that_asks_for_it(tmp_path, reason)
     result = _strong(reason)
     veto = _lane(tmp_path)._strong_look_veto_reason(result)
     assert "counterfeit" not in str(veto) and "label" not in str(veto), veto
-    assert "ask the seller for a photo" in fast._alert_details(result)
+    assert alert_text.NO_LABEL in fast._owner_notes(result)
     dear = _strong(reason, price=16.0)
     assert "counterfeit indicators" in _lane(tmp_path)._strong_look_veto_reason(dear)
 
@@ -101,25 +102,26 @@ def test_a_missing_label_photo_must_be_the_only_problem(tmp_path, extra):
     assert _lane(tmp_path)._strong_look_veto_reason(result)
 
 
-def test_full_ping_is_at_most_five_lines_and_loses_no_fact():
+def test_full_ping_is_one_line_then_the_small_print():
     result = _result("Loro Piana cashmere sweater grey", 45, vinted_strong_size_on_tag="L",
                      vinted_strong_condition_grade="excellent", estimated_retail_price=1500,
                      listing_age_note="Price cut: was $190, now $45. Listed ~9 days ago",
-                     vinted_alert_details="seller 5.0/5 (12 reviews)", vinted_resale_basis="real sold prices",
+                     vinted_seller_note="5.0/5 (12 reviews)", vinted_resale_basis="real sold prices",
                      vinted_fit_line="Ask: how wide?")
     title, body = _sent(result)
     assert body.splitlines() == [
-        "62% off: ~$54 all-in ($45 + $5 ship + fees), sells used ~$196 (real sold prices), new ~$1500",
+        "Pay ~$54 · sells used ~$196",
         "Ask: how wide?",
-        "Buy now at list. An offer risks losing it.",
-        "Tag says L, listed L | excellent | seller 5.0/5 (12 reviews)",
+        "",
+        '"Loro Piana cashmere sweater grey"',
+        "tag says L · excellent · seller 5.0/5 (12 reviews) · new ~$1,500",
         "Price cut: was $190, now $45. Listed ~9 days ago"]
-    assert "Loro Piana cashmere sweater grey" in title
+    assert title.startswith("$45 ") and title.endswith("cashmere sweater, L")
 
 
 def test_a_long_title_cut_from_the_top_is_kept_in_the_body():
     long = "Canali " + "very soft wool cashmere sweater " * 3 + "size 52"
-    assert _sent(_result(long))[1].splitlines()[-1] == long
+    assert "Canali very soft wool cashmere sweater very soft" in _sent(_result(long))[1].splitlines()[2]
 
 
 def _blocked(tmp_path, pauses, now=10_000.0):

@@ -87,11 +87,11 @@ def test_strong_prompt_asks_for_the_whole_size_code():
     assert "'7-50 C Drop 7'" in fast._vinted_strong_prompt({"listing": {"title": "suit"}}, "Zegna")
 
 
-def test_new_or_low_rated_seller_is_in_the_alert_title(monkeypatch):
+def test_new_or_low_rated_seller_is_the_second_line(monkeypatch):
     monkeypatch.setattr(engine, "NTFY_TOPIC", "test-topic")
-    for note, flag in (("new, 0 reviews", "NEW SELLER"),
+    for note, flag in (("new, 0 reviews", "New seller, no reviews"),
                        ("LOW-RATED 3.2/5 (9 reviews): pay in-app only, report within 2 days",
-                        "LOW-RATED"),
+                        "Low-rated seller, 3.2/5 (9 reviews)"),
                        ("4.9/5 (40 reviews)", None)):
         _listing, result = _listing_and_result()
         result.update({"deal_rating": "Great Deal", "vinted_brand": "Peter Millar",
@@ -101,12 +101,9 @@ def test_new_or_low_rated_seller_is_in_the_alert_title(monkeypatch):
             mock.patch.object(engine, "telegram_mirror"),
         ):
             engine.send_alert(result, feedback_item_id="vinted:123")
-        title = post.call_args.kwargs["headers"]["Title"]
-        head = title.split(":")[0]
-        if flag:
-            assert head.endswith(flag), title
-        else:
-            assert "SELLER" not in head and "LOW" not in head, title
+        lines = post.call_args.kwargs["data"].decode().splitlines()
+        assert lines[1] == (flag or ""), lines
+        assert ("warning" in post.call_args.kwargs["headers"]["Tags"]) is bool(flag)
 
 
 def test_telegram_success_leaves_a_log_line(monkeypatch, caplog):

@@ -8,6 +8,7 @@ from unittest import mock
 import ebay_deal_alert as engine
 import platforms as marketplaces
 import test_vinted_fast as t
+import alert_text
 import vinted_fast as fast
 from test_vinted_fast import _no_live_seller_lookup  # noqa: F401  (autouse fixture)
 
@@ -43,7 +44,7 @@ def _pipe(tmp_path, title, price, category, ai_resale, strong_resale, *, search=
 
 
 def _pings(ntfy):
-    return [c.args[0] for c in ntfy.call_args_list if c.args[0].startswith(("OFFER", "MESSAGE"))]
+    return [c.args[0] for c in ntfy.call_args_list if c.args[0].startswith(("Offer", "Ask for"))]
 
 
 # --- #1 offers: no ping for Good Deal / Fair at list --------------------------
@@ -78,7 +79,7 @@ def test_offer_ping_needs_list_price_under_one_and_a_quarter_steal_lines(tmp_pat
     (tmp_path / "near").mkdir()
     row, _send, ntfy = _pipe(tmp_path / "near", "Canali wool jacket", 115, "outerwear", 260, 260)
     assert row["verdict"] == "OFFER_ALERTED"
-    assert _pings(ntfy)[0].startswith("OFFER Canali $69")
+    assert _pings(ntfy)[0].startswith("Offer $69 Canali")
 
 
 def test_offer_near_bar_ratio():
@@ -305,7 +306,7 @@ def test_cheap_steal_without_label_alerts_with_a_note():
     view = _zegna_view(7)
     assert view["vinted_brand_key"] == "zegna"
     assert veto(None, view) is None
-    assert "no brand label in photos: ask the seller" in fast._alert_details(view)
+    assert alert_text.NO_LABEL in fast._owner_notes(view)
     assert "readable genuine label" in veto(None, _zegna_view(15.01))
     assert "readable genuine label" in veto(None, _zegna_view(7, "Great Deal"))
     # Owner rec #7 still wins for Peter Millar.
@@ -564,4 +565,4 @@ def test_offer_alert_carries_the_no_label_note(tmp_path):
     ):
         assert lane._send_offer_alert(conn, result, view, "offer", "golf", {}, {"query": "z"}, None)
     conn.close()
-    assert "no brand label in photos: ask the seller" in ntfy.call_args.args[1]
+    assert alert_text.NO_LABEL in ntfy.call_args.args[1]

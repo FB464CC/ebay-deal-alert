@@ -83,8 +83,7 @@ def run_row(row, tmp_path):
         lane._process_item(conn, None, item, search, None)
         conn.close()
     logged = json.loads((tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
-    titles = [str(c.args[0]) for c in ntfy.call_args_list]
-    pinged = any(t.startswith("FAST") for t in titles)
+    pinged = any(c.args[3] == "zap" for c in ntfy.call_args_list)
     return pinged, send.called or logged["verdict"] == "OFFER_ALERTED", look.called, logged["reason"]
 
 
