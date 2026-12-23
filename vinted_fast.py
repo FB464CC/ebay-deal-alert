@@ -1935,6 +1935,8 @@ _TAG_COLLAR = re.compile(
 
 
 def _tag_collar(tag):
+    if _BARE_HIS_COLLAR.search(str(tag or "")):
+        return 16.5  # "41/42 16-16 1/2": his collar is in the range
     match = _TAG_COLLAR.search(str(tag or ""))
     if not match:
         return _collar_size({"size": tag})
@@ -2601,10 +2603,13 @@ _SECOND_LOOK_WORDS = {
     "on the shelf, never judged": "Older listing, not checked before",
 }
 
-_PIT_TO_PIT = r"(?:(?:arm\s*)?pit\s*(?:to|2|-)\s*(?:arm\s*)?pit|p\s?(?:2|t)\s?p)\b"
+_PIT_TO_PIT = r"(?:(?:arm\s*)?pit[\s-]*(?:to|2|-)[\s-]*(?:arm\s*)?pit|p\s?(?:2|t)\s?p)\b"
 _FLAT_NUMBER = r"(?P<n>\d{2}(?:\.\d+)?)(?:\s?\d/\d|[½¼¾])?\s*(?P<u>\"|”|''|in(?:ch(?:es)?)?\b|cm\b)"
-_FLAT_CHEST = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    rf"\b{_PIT_TO_PIT}[^\d\n,;.]{{0,15}}{_FLAT_NUMBER}?",
+_FLAT_OTHER = r"\b(?:length|long|sleeves?|shoulders?|back|waist|hem)\b"
+_FLAT_CHEST = tuple(re.compile(pattern, re.IGNORECASE | re.MULTILINE) for pattern in (
+    # '22" pit to pit 28" length': the width leads the phrase, the 28 is the length.
+    rf"(?:^|(?<=[,;.|/]))\s*{_FLAT_NUMBER}?\s*{_PIT_TO_PIT}(?=\s*\d)",
+    rf"\b{_PIT_TO_PIT}(?:(?!{_FLAT_OTHER})[^\d\n,;.]){{0,15}}{_FLAT_NUMBER}?",
     rf"(?<![\d.]){_FLAT_NUMBER}?\s*{_PIT_TO_PIT}",
     rf"\bchest\b[^\d\n,;.]{{0,15}}{_FLAT_NUMBER}",
 ))
@@ -4295,6 +4300,11 @@ _FLAW_NOT_ON_IT = re.compile(
 )
 
 
+_NEAR_LABEL = re.compile(
+    r"\b(?:near|by|beside|below|beneath|under(?:neath)?|above|around|behind|next\s+to|close\s+to)\s+"
+    r"(?:the\s+)?(?:\w+\s+){0,2}(?:labels?|tags?)\b", re.IGNORECASE)
+
+
 def _strong_real_flaw(flaws):
     """12-22: the second look listed "minor moth holes" and "visible stain on the
     lower front" yet graded both shirts "good", and only the grade was read. Holes
@@ -4302,7 +4312,8 @@ def _strong_real_flaw(flaws):
     for flaw in flaws if isinstance(flaws, list) else []:
         text = re.sub(r"\bbutton[\s-]*holes?\b", "buttonhole", _DAMAGE_NEGATED.sub(" ", str(flaw)),
                       flags=re.IGNORECASE)
-        if _FLAW_NOT_ON_IT.search(text):
+        # "Moth hole near the care tag" is in the garment, not in the tag.
+        if _FLAW_NOT_ON_IT.search(_NEAR_LABEL.sub(" ", text)):
             continue
         if _REAL_FLAW.search(text) or _STAIN_FLAW.search(text) and not _DAMAGE_LIGHT.search(text):
             return str(flaw)
@@ -4922,6 +4933,7 @@ class VintedFastLane:
         self._last_brand_web = False
         self._alert_watch = {}
         self._last_feedback_poll = None
+        self._next_budget_notice, self._budget_notice = -math.inf, None
         self._feedback_thread = None
         self._state_lock = threading.Lock()
         self._state = None
@@ -7292,9 +7304,8 @@ class VintedFastLane:
         # The seller's form fields lead the text, so every rule and the photo check read them.
         listing["vinted_material"] = details.get("material")
         listing["vinted_measurements"] = details.get("measurements")
-        form = "; ".join(
-            f"{label}: {details[key]}" for label, key in (("Material", "material"), ("Measurements", "measurements"))
-            if details.get(key))
+        # Not the measurements: the size check read the "L" of "W 23 in / L 45 in" as size L.
+        form = f"Material: {details['material']}" if details.get("material") else ""
         description = "\n".join(part for part in (form, details.get("description")) if part)
         if description:
             listing["description"] = description
@@ -7944,8 +7955,11 @@ class VintedFastLane:
                     continue
                 self._maybe_poll_feedback(state)
                 self._maybe_heartbeat(state)
-                if engine._PAID_AI_BUDGET_EXHAUSTION:
-                    engine._notify_paid_ai_budget_exhausted_once(engine._PAID_AI_BUDGET_EXHAUSTION)
+                if engine._PAID_AI_BUDGET_EXHAUSTION and self.clock() >= self._next_budget_notice:
+                    # Off the feed loop: with ntfy refused, the Telegram fallback waits up to 25 s.
+                    self._next_budget_notice = self.clock() + 600
+                    self._budget_notice = _in_background(
+                        engine._notify_paid_ai_budget_exhausted_once, engine._PAID_AI_BUDGET_EXHAUSTION)
                 kind, search = self.schedule[index % len(self.schedule)]
                 index += 1
                 if kind == "brands" and self._brand_paused():
@@ -8075,6 +8089,8 @@ class VintedFastLane:
             engine._download_listing_image = _engine_download_listing_image
             if self._feedback_thread is not None:
                 self._feedback_thread.join(timeout=5)
+            if self._budget_notice is not None:
+                self._budget_notice.exception()  # waits: it un-claims the notice if nothing was sent
             self._summary(force=True)
             self._health_ping()
             lane_conn.close()
