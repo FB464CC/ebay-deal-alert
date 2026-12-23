@@ -2594,6 +2594,7 @@ def _age_note(age_m, why=""):
 # Audit 12-23: a recheck ping blamed "bumped or price cut" for a rule that was fixed.
 _SECOND_LOOK_WORDS = {
     "never got its photo check": "Older listing, its photo check never ran",
+    "alert never sent": "Older listing, its ping failed to send before",
     "rules changed since": "Older listing, skipped before by a rule that has since changed",
     "seller edited the title": "Older listing, the seller changed the title",
     "seller edited the size": "Older listing, the seller changed the size",
@@ -4795,7 +4796,7 @@ def _strong_http_status(exc):
 _SKIP_STANDS = re.compile(
     r"^account ~|can't be bought|already removed|off Vinted|another buyer|identical title|relist of"
     r"|scam|counterfeit|new seller|sellers listed|fake|^Vinted category is", re.IGNORECASE)
-_NO_VERDICT = frozenset({"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE", "CRASHED"})
+_NO_VERDICT = frozenset({"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE", "CRASHED", "DELIVERY_FAILED"})
 _PRICE_SKIP = re.compile(r"^price table:|over max price|^gap coat: [$~]|over half the")
 VINTED_SHELF_FEED_IDS = frozenset({"feed-shelf", "feed-coat-shelf"})
 VINTED_SECOND_LOOKS_PER_RUN = 60  # each opens one page
@@ -6854,6 +6855,12 @@ class VintedFastLane:
             self._logged.add(raw)
             self._skipped.pop(raw, None)
             reason = str(record.get("reason") or "")
+            # FAST ping sent, check still owed when that run ended: no second FAST ping.
+            owed = " on a later poll: " in reason or record.get("verdict") == "DELIVERY_FAILED"
+            if record.get("vinted_instant_alerted") and owed:
+                self._instant_pinged.add(f"vinted:{raw}")
+            else:
+                self._instant_pinged.discard(f"vinted:{raw}")
             if record.get("delivered") or record.get("vinted_instant_alerted"):
                 continue  # already on his phone
             if record.get("verdict") in _NO_VERDICT:
@@ -6956,7 +6963,7 @@ class VintedFastLane:
 
     def _second_look_reason(self, old, listing, price):
         if old.get("verdict") in _NO_VERDICT:
-            return "never got its photo check"
+            return "alert never sent" if old["verdict"] == "DELIVERY_FAILED" else "never got its photo check"
         judged = _parse_utc(old.get("timestamp"))
         if self._rules_since and judged and judged < self._rules_since:
             if self._rules_since - judged < timedelta(days=VINTED_SECOND_LOOK_DAYS):
@@ -7125,6 +7132,10 @@ class VintedFastLane:
         remaining = max(0.0, deadline - self.clock())
         if remaining:
             self.sleeper(min(delay, remaining))
+        # Rows queued before the pause met the same refusal (each is in _retry_due).
+        # One pause covers them; a second, doubled one left the feeds unread 180 s, not 60.
+        self._drain_pipelines()
+        self._pending_block = None
         return delay
 
     def _summary(self, *, force=False):
