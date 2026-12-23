@@ -45,7 +45,8 @@ jobs:
       # (feedback/purchase-tap rows are stripped by the script).
       - name: Run self-audit
         env:
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          # A run started by hand only fetches the log: no digest on his phone.
+          NTFY_TOPIC: ${{ github.event_name == 'schedule' && secrets.NTFY_TOPIC || 'REPLACE_ME' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python self_audit.py --log vinted_fast_log.jsonl --report audit_report.md --artifact-log decision_log_30d.jsonl

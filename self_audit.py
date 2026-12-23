@@ -210,11 +210,18 @@ def send(title, body):
     if engine.NTFY_TOPIC.startswith("REPLACE_ME"):
         print("NTFY_TOPIC unset; not sending")
         return
-    requests.post(f"https://ntfy.sh/{engine.NTFY_TOPIC}", data=body.encode("utf-8"), timeout=10,
-                  headers={"Title": engine._ascii_safe_header(title), "Priority": "3",
-                           "Tags": "bar_chart"}).raise_for_status()
+    # ntfy refuses some GitHub machines all day (429, 12-22); Telegram must still get it.
+    failed = None
+    try:
+        requests.post(f"https://ntfy.sh/{engine.NTFY_TOPIC}", data=body.encode("utf-8"), timeout=10,
+                      headers={"Title": engine._ascii_safe_header(title), "Priority": "3",
+                               "Tags": "bar_chart"}).raise_for_status()
+    except requests.exceptions.RequestException as exc:
+        failed = exc
     if engine.TELEGRAM_BOT_TOKEN and engine.TELEGRAM_CHAT_ID:
         engine._telegram_send(f"{title}\n{body}", None, None, False)  # synchronous
+    elif failed:
+        raise failed
 
 
 def main(argv=None):
