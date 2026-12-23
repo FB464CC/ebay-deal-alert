@@ -224,7 +224,6 @@
     {
       "query": "\"peter millar\" \"gamecocks\" polo -scarf",
       "size": [
-        "S",
         "M",
         "L"
       ],

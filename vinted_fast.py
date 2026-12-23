@@ -1538,6 +1538,8 @@ def _steal_gate_reason(result, category):
         result = {**result, "deal_rating": "Steal"}
     if result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result):
         result = {**result, "deal_rating": "Great Deal"}
+    if result.get("deal_rating") == "Good Deal" and _gamecocks_close(result, result.get("estimated_resale_value")):
+        result = {**result, "deal_rating": "Great Deal"}
     return engine.is_blocked_by_steal_quality_gate(result, category=category)
 
 
@@ -1581,7 +1583,7 @@ def _vinted_apparel_bar_reason(result, category):
         )
     if result.get("deal_rating") not in {"Steal", "Great Deal"} and not (
         result.get("deal_rating") == "Good Deal" and _is_kiton_shirt_in_size(result)
-    ) and not _is_wanted_hickey_suit(result):
+    ) and not _is_wanted_hickey_suit(result) and not _gamecocks_close(result, resale):
         return (
             "vinted menswear bar: deal_rating "
             f"{result.get('deal_rating')!r} below Great Deal"
@@ -1923,6 +1925,20 @@ _VINTED_COLLAR = re.compile(
 
 # Audit 12-22: "Mens XL 16.5 42 Blue" states his collar with no slash or "size".
 _BARE_HIS_COLLAR = re.compile(r"(?<![\d.$/])16(?:\.5|\s?1/2|½)(?![\d./%])")
+
+
+# W1223: a neck label prints the EU and US collar side by side ("43 17", "39 15 1/2",
+# "16 34/35"); a $7 Zegna in 17 and a $9 Brioni in 15.5 pinged (12-05, 12-12).
+_TAG_COLLAR = re.compile(
+    r"(?<![\d.])(?:3[7-9]|4[0-6])\s*[/-]?\s+(1[4-8](?:\.5|\s?1/2|½)?)(?![\d./%])"
+    r"|(?<![\d./])(1[4-8](?:\.5|\s?1/2|½)?)\s+3[2-7]\s*[/-]\s*3[2-7](?!\d)")
+
+
+def _tag_collar(tag):
+    match = _TAG_COLLAR.search(str(tag or ""))
+    if not match:
+        return _collar_size({"size": tag})
+    return float(re.sub(r"\s?1/2|½", ".5", match.group(1) or match.group(2)))
 
 
 def _collar_size(listing):
@@ -4023,6 +4039,17 @@ def _pm_plain_polo_reason(result):
 VINTED_CLOSE_MISS_SLACK = 5.0
 
 
+def _gamecocks_close(result, value):
+    """W1223: his two real Gamecocks yeses ($18 on 11-24, $20 on 11-20) cost $21 and
+    $23 all-in against half of the $40 he puts on one. Gamecocks is what he pays "a
+    little more" for, so it gets the 12-21 "$5 more" too; other Peter Millar does not."""
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    return bool(
+        paid and value and result.get("vinted_brand_key") == "peter millar"
+        and _is_gamecocks(result) and paid <= value * 0.5 + VINTED_CLOSE_MISS_SLACK
+    )
+
+
 def _steal_fraction(result):
     if _is_kiton_shirt_in_size(result):
         return 0.65  # about $48 all-in on the $75 table value
@@ -4081,7 +4108,8 @@ def _cap_to_price_table(result, key, summary="", index=0):
         and result[key] < VINTED_GAMECOCK_PM_POLO_VALUE
         and _is_gamecocks(result, summary)
         and re.search(r"peter\s*mill", title, re.I)
-        and re.search(r"\bpolo", title, re.I)
+        # W1223: "Summer Comfort Size L" and "Gamecock shirt" are polos by their row too.
+        and (re.search(r"\bpolo", title, re.I) or row is not None and row[0] == VINTED_GAMECOCK_PM_POLO_VALUE)
     ):
         result[key] = float(VINTED_GAMECOCK_PM_POLO_VALUE)
     # Owner 11-17: fine with an alert on a $9.99 Crown fine-knit sweater vest.
@@ -4128,6 +4156,15 @@ def _price_table_ceiling_reason(result, category):
     paid = result.get("vinted_expected_paid")
     if paid is None:
         paid = _set_vinted_negotiation_prices(result)
+    # W1223: a Gamecocks logo often shows only in the photos ("Peter Millar Summer
+    # Comfort Size L", 11-20), so an unnamed Peter Millar top is opened up to the most
+    # a Gamecocks one may cost. The photo check then drops every other one.
+    if house == "peter millar" and not lane:
+        named = _is_gamecocks({"listing": listing})
+        polo_row = _price_table_row({"listing": listing}) == VINTED_PRICE_TABLE[("peter millar", "polo")]
+        most = ceiling if named else VINTED_GAMECOCK_PM_POLO_VALUE if polo_row else None
+        if most and paid <= most * 0.5 + VINTED_CLOSE_MISS_SLACK:
+            return None
     ratings = [engine.compute_deal_rating(paid, ceiling)[0]]
     # Offers go to the top houses only. The photo check's brand evidence can
     # still make one the brand key, so check each house it could become and
@@ -4498,7 +4535,7 @@ def _merge_ai_result(result, ai_result, category):
     weird_logo = ai_result.get("weird_logo_found") is True and not (
         _exempt_logo_desc(str(ai_result.get("logo_desc") or ""), result.get("vinted_brand_key"))
         or (_VINTED_USC_PHOTO.search(logo_seen) and not _NOT_USC.search(logo_seen)
-            and not _THIRD_PARTY_HINT.search(summary))
+            and not _third_party_hint(summary))
     )
     if (
         ai_result.get("damage_found") is True
@@ -4679,6 +4716,14 @@ _THIRD_PARTY_HINT = re.compile(
 )
 
 
+# W1223: 12-10, "Gamecocks Cocky mascot swinging a golf club" was vetoed as a golf club's logo.
+_HELD_GOLF_CLUB = re.compile(r"\b(?:swinging|holding|wielding)\s+(?:a\s+|his\s+)?golf\s+clubs?\b", re.IGNORECASE)
+
+
+def _third_party_hint(text):
+    return _THIRD_PARTY_HINT.search(_HELD_GOLF_CLUB.sub(" ", str(text or "")))
+
+
 def _names_own_mark(desc, brand_key):
     """Audit 11-20: "... which is the Peter Millar Crown Sport logo" is the
     claimed brand's own mark, not a third-party logo."""
@@ -4726,7 +4771,7 @@ def _exempt_logo_desc(desc, brand_key):
     tag, label or prop, or the claimed brand's own mark. Owner 11-20: one
     non-exempt clause ("Pebble Beach logo; the rest is Peter Millar") vetoes."""
     clauses = [c for c in re.split(r"[;.,]|\band\b", desc) if c.strip()]
-    return bool(clauses) and not _THIRD_PARTY_HINT.search(desc) and all(
+    return bool(clauses) and not _third_party_hint(desc) and all(
         (_INSIDE_MARK.search(c) and not _OUTSIDE_SPOT.search(c)) or _names_own_mark(c, brand_key)
         or _usc_mark(c)
         for c in clauses
@@ -5519,6 +5564,9 @@ class VintedFastLane:
             and not _lane_size_ok(tag_size)
         ):
             return f"tag size {tag_size}: overcoat lane wants 42R/42L (EU 52)"
+        collar = _tag_collar(tag_size) if tag_size else None
+        if collar not in {None, 16.5} and not _VINTED_SUIT.search(str(listing.get("title") or "")):
+            return f"tag size {tag_size}: collar {collar:g} won't fit (owner wears 16.5)"
         if tag_size:
             # Audit 11-03: 12 of 30 alerts had no size in the title; the tag
             # photo is the only size evidence (a size-40 Canali got pinged).
@@ -5580,7 +5628,9 @@ class VintedFastLane:
         limit = conservative_resale * fraction
         if slack and fraction == 0.4:  # the wider named lines don't stretch again
             limit = min(limit + slack, conservative_resale * 0.5)
-        if expected_paid > limit:
+        if expected_paid > limit and not (
+            not result.get("vinted_offer_view") and _gamecocks_close(result, conservative_resale)
+        ):
             return cut_note + (
                 f"expected paid ${expected_paid:g} exceeds {fraction:.0%} of conservative "
                 f"${conservative_resale:g} resale"
