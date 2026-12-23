@@ -57,7 +57,7 @@ def test_real_other_brand_still_blocked(reason):
         vinted_strong_brand_label_visible_and_consistent=False)
 
 
-@pytest.mark.parametrize("text", [  # 11220058097: Brioni cashmere-wool knit, size 52
+@pytest.mark.parametrize("text", [  # a logged Brioni cashmere-wool knit, size 52
     "The tag is coming off, which is considered damage.", "Neck label is loose", "Detached brand label"])
 def test_loose_tag_is_light(text):
     assert v._light_damage_only(text)
