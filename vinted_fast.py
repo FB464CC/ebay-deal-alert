@@ -239,7 +239,10 @@ _VINTED_OTHER_SCHOOL = re.compile(
     r"|the citadel|wofford|appalachian|east carolina)\b",
     re.IGNORECASE,
 )
-_VINTED_NECKTIE = re.compile(r"\b(?:neck)?ties?\b", re.IGNORECASE)
+# 12-22: "Hermes corbata" ($25) died as "not a tie".
+_VINTED_NECKTIE = re.compile(
+    r"\b(?:(?:neck)?ties?|corbatas?|cravates?|cravatt[ae]|krawatte|gravatas?)\b", re.IGNORECASE
+)
 # Production: Tom Ford and Brunello Cucinelli sunglasses at $60-70 came from
 # brand-new single-listing accounts. Designer eyewear on Vinted is fakes.
 _VINTED_EYEWEAR = re.compile(
@@ -342,6 +345,12 @@ _VINTED_LONE_TAILORING = re.compile(
     r"|\bsu[\s-]?misura\b(?!.*\b(?:leather|suede|shearling|bomber|down|quilted)\b).*\bjackets?\b",
     re.IGNORECASE,
 )
+# 12-22: "leather jacket 42R" read as a lone blazer through the jacket-plus-size form.
+_CASUAL_JACKET = re.compile(
+    r"\b(?:leather|suede|shearling|bomber|(?<!button[\s-])down|quilted|puffer|harrington|field|rain|waxed"
+    r"|shirt[\s-]?jacket|overshirt|shacket)\b",
+    re.IGNORECASE,
+)
 # A drop code ("7 R 54", "54 R 7", "7-50 C", "Drop 7") is only on tailoring labels;
 # overcoats and leather jackets carry a plain "44R" and are not matched.
 _TAG_DROP = re.compile(
@@ -398,7 +407,7 @@ _VINTED_MILL = r"(?:loro\s+piana|(?:ermenegildo\s+)?zegna|vitale\s+barberis(?:\s
 _VINTED_ZEGNA_MAINLINE_TITLE = re.compile(
     # Audit 11-11: "Rare Vtg Ermenegildo Zegna ..." is mainline too.
     # Audit 12-21: "Men’s L Ermenegildo Zegna shirt" too; a size is not a maker.
-    r"^\W*(?:(?:men[’']?s?|vintage|vtg|rare|nwt|nwot|new|authentic|size|x?l|m|large|medium)\s+)*(?:ermenegildo\s+)?zegna\b",
+    r"^\W*(?:(?:men[’']?s?|vintage|vtg|rare|nwt|nwot|new|authentic|size|x?l|m|large|medium|(?:set|lot|pair)\s+of(?:\s+\d)?)\s+)*(?:ermenegildo\s+)?zegna\b",
     re.IGNORECASE,
 )
 # Audit 11-20: "Ermenegildo Zegna Zegna Sport Shirt ... Pin Point Twisted
@@ -1100,6 +1109,12 @@ def _vinted_brand_and_floor(result):
         if brand != "default" and brand in haystack
     ]
     brand_key = max(matches, key=len) if matches else None
+    # "Canali Loro Piana Super 130s" is Canali in Loro Piana cloth, as the price
+    # table reads it. Otherwise the label check vetoes a real Canali label.
+    if brand_key in {"loro piana", "zegna"}:
+        house = _price_table_brand(str(listing.get("title") or ""))
+        if house in VINTED_MIN_RESALE_BY_BRAND and house not in {"loro piana", "zegna"}:
+            brand_key = house
     floor = (
         VINTED_MIN_RESALE_BY_BRAND[brand_key]
         if brand_key is not None
@@ -1392,7 +1407,14 @@ def _fits_size_list(search, listing, category):
         bool(_pants_waist_fits(listing))
         or bool(_SUIT_CHEST_FIT.fullmatch(str(listing.get("size") or "").strip()))
         or _xxl_megasteal(listing)
+        # Audit 12-22: a "16.5 in" size box is his collar; no letter list names it.
+        or (_collar_size(listing) == 16.5 and bool(_DRESS_SHIRT.search(str(listing.get("title") or ""))))
     )
+
+
+# Audit 12-22: "Brunello Cucinelli Cotton Shirt size 48" boxed S. Italian 48-54 is M-XL.
+_ITALIAN_NUMBERED = re.compile(r"\b(?:cucinelli|kiton|loro\s*piana)\b", re.IGNORECASE)
+_ITALIAN_FIT_NUMBER = re.compile(r"\b(?:size|sz|it|eu)\.?\s*(?:48|50|52|54)\b", re.IGNORECASE)
 
 
 def _belt_off_size(size, title):
@@ -1438,7 +1460,10 @@ def _off_size_reason(listing, category):
             not _NOT_DRESS_SHIRT.search(title) or _EXPLICIT_DRESS_SHIRT.search(title)))
     ):
         return f"size {size.strip()} won't fit (EU 56+ is XXL; owner wears M-XL)"
-    if _SIZE_FIELD_OFF.search(size):
+    if _SIZE_FIELD_OFF.search(size) and not (
+        _ITALIAN_NUMBERED.search(title) and _ITALIAN_FIT_NUMBER.search(title)
+        and not _TITLE_LETTER_OFF.search(title) and not _TITLE_SIZE_OFF.search(title)
+    ):
         return f"size {size.strip()} won't fit (owner wears M-XL)"
     if not _TITLE_SIZE_FIT.search(title) and (
         _TITLE_SIZE_OFF.search(title) or _TITLE_LETTER_OFF.search(title)
@@ -1882,13 +1907,37 @@ _VINTED_COLLAR = re.compile(
 )
 
 
+# Audit 12-22: "Mens XL 16.5 42 Blue" states his collar with no slash or "size".
+_BARE_HIS_COLLAR = re.compile(r"(?<![\d.$/])16(?:\.5|\s?1/2|½)(?![\d./%])")
+
+
 def _collar_size(listing):
     for text in (str(listing.get("size") or ""), str(listing.get("title") or "")):
         match = _VINTED_COLLAR.search(text)
         if match:
             collar = next(g for g in match.groups() if g)
             return float(collar.replace(" 1/2", ".5").replace("1/2", ".5").replace("½", ".5"))
+    title = str(listing.get("title") or "")
+    if _DRESS_SHIRT.search(title) and _BARE_HIS_COLLAR.search(title):
+        return 16.5
     return None
+
+
+# Audit 12-22: "Polo Ralph Lauren Purple Label denim jacket" is a brand, not a polo.
+_POLO_BRAND = re.compile(
+    r"\bpolo(?=\s+(?:by\s+)?ralph\s+lauren\b)|(?<=ralph lauren )polo(?=\s+purple\b)", re.IGNORECASE
+)
+
+
+def _says_polo(text):
+    return bool(_VINTED_POLO.search(_POLO_BRAND.sub(" ", str(text or ""))))
+
+
+def _xl_polo_title(title, sized):
+    """An XL polo. XL quarter-zips are wanted (owner 11-18), whatever else they're called."""
+    if _QUARTER_ZIP.search(title) and not re.search(r"short[\s-]*sleeve", title, re.IGNORECASE):
+        return False
+    return _says_polo(title) and bool(_VINTED_XL.search(sized))
 
 
 # Owner 11-11: "Daniel Cremieux 40R Brown Loro Piana Wool 3Btn Suit" pinged as
@@ -2024,7 +2073,7 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if not lp_cloth_coat and not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_CLOTH_TITLE.search(title):
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
-    if _VINTED_POLO.search(title) and _VINTED_XL.search(sized):
+    if _xl_polo_title(title, sized):
         return "XL polo (owner wears M/L polos)"
     if (brand_key == "hickey freeman" and not _LANE_COAT_WORD.search(title)  # coats: 12-21
             and not _house_coat_title(title)):
@@ -2032,6 +2081,8 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         if hickey:
             return hickey
     lone = [m.group(0) for m in _VINTED_LONE_TAILORING.finditer(title)]
+    if _CASUAL_JACKET.search(title):
+        lone = [w for w in lone if not re.match(r"jackets?\b(?![\s-]+only)", w, re.IGNORECASE)]
     if _VINTED_SUIT.search(title) or _LANE_COAT_WORD.search(title) or _house_coat_title(title):
         # 11-12: "double breasted suit" is a suit; the photo check still
         # wants the pants in frame. 12-15: a double-breasted overcoat is a coat.
@@ -2090,7 +2141,7 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, c
     # Owner 11-20: French cuffs in the photos are a note (_owner_notes), not a block.
     sized = f"{listing.get('title') or ''} {listing.get('size') or ''}"
     if (
-        _VINTED_POLO.search(summary)
+        _says_polo(summary)
         and _VINTED_XL.search(sized)
         # 11-17: an XL "Peter Millar Quarter Zip" (wanted in L-XL) read as a polo.
         and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
@@ -2735,7 +2786,8 @@ def _log_unrouted(item, source):
     listing = marketplaces._vinted_item_to_listing(item) or {}
     title = str(listing.get("title") or "")
     # 12-08: rows with the house only in the description left no trace at all.
-    if not _UNROUTED_HOUSES.search(title) and source not in {
+    # 12-22: brand-feed rows (source None) are all wanted houses, so each leaves a line.
+    if source is not None and not _UNROUTED_HOUSES.search(title) and source not in {
         "cucinelli", "loro piana", "kiton", "brioni", "zegna", "purple label",
         "overcoat", "topcoat",  # W1221: hundreds of rows a run were dropped without a trace
     }:
@@ -3440,6 +3492,31 @@ def _gap_coat_reason(result):
     return None
 
 
+# Audit 12-22: a top maker's coat boxed M, XL or nothing can still be a 42 in the
+# seller's text ("measures in at a 42"). Read the page before refusing it.
+_COAT_BOX_UNSURE = re.compile(
+    r"^\s*(?:m(?:edium)?|xl|x-?large|one size|other|)\s*(?:/\s*us\b.*)?$", re.IGNORECASE
+)
+_DESC_SAYS_42 = re.compile(
+    r"\b(?:size|sz|fits?(?:\s+like)?|measure[sd]?(?:\s+(?:in|out))?(?:\s+(?:at|to))?|chest|tag(?:ged)?)"
+    r"\s*(?:is|:|-)?\s*(?:an?\s+)?(?:(?:us|eu|it)\s*)?(?:42|52)(?!\s?[%\d])"
+    r"|(?<![\d.$])(?:42|52)\s?(?:r|l|reg(?:ular)?|long)\b",
+    re.IGNORECASE,
+)
+
+
+def _coat_needs_text(listing, search, reason):
+    """The overcoat size refusal, when only the description can settle it."""
+    title = str(listing.get("title") or "")
+    return bool(
+        reason and reason.startswith("overcoat lane: size")
+        and _COAT_BOX_UNSURE.match(str(listing.get("size") or ""))
+        and not re.search(r"\b(?:3[4-9]|4\d|5[0-8])(?!\d|\s?%)", title)
+        and _nice_coat(title)
+        and _lane_reason({**listing, "size": "42"}, search) is None
+    )
+
+
 def _lane_reason(listing, search):
     """Title/size gates for the 12-15 lanes, before any Vinted request."""
     kind = _lane_kind((search or {}).get("id"))
@@ -3451,7 +3528,8 @@ def _lane_reason(listing, search):
     if engine.brand_in(title.casefold(), engine.PASS_BRANDS):
         return f"{kind} lane: brand on pass list"
     if kind == "overcoat":
-        if _LANE_COAT_NOT.search(title) or (_LANE_TRENCH.search(title) and not _LANE_WOOL.search(title)):
+        shell = re.sub(r"\b(?:quilt\w*|padded|cotton)\s+(?:lined|lining|liner)\b", " ", title, flags=re.IGNORECASE)
+        if _LANE_COAT_NOT.search(shell) or (_LANE_TRENCH.search(title) and not _LANE_WOOL.search(title)):
             return "overcoat lane: not a wool/cashmere top- or overcoat"
         size = str(listing.get("size") or "")
         # Owner: 42, 42R/L, EU 52, 52R/L/long. A letter size needs 42/52 in the
@@ -3655,7 +3733,7 @@ def _price_table_base_row(result, summary=""):
     # goods keep no row.
     if brand in {"allen edmonds", "common projects"} and not _SHOE_ROW_SKIP.search(title):
         return VINTED_PRICE_TABLE[(brand, "shoes")]
-    if brand == "hermes" and re.search(r"\b(?:neck)?ties?\b", title, re.I):
+    if brand == "hermes" and _VINTED_NECKTIE.search(title):
         return VINTED_PRICE_TABLE[(brand, "tie")]
     # "Cap toe oxford shoes" and a tie with "Santa hats" are not hats.
     if (brand, "hat") in VINTED_PRICE_TABLE and _HAT.search(title) and (
@@ -6110,8 +6188,8 @@ class VintedFastLane:
         # Sweep 12-02: a transient failure (AI provider, member page, alert send)
         # leaves the item unseen; a later normal poll of a feed showing it
         # queues it again (run()). NO_AI_BUDGET and caps never set this.
-        # ponytail: in-memory per run, at most 2 retries per item; an item that leaves the
-        # feed page or outlives the run is not retried (and not marked seen).
+        # ponytail: at most 2 retries per item and run; an item that leaves the feed page is
+        # not retried (and not marked seen). One that outlives the run: _save_feeds.
         retry = result.pop("vinted_retry", None)
         if self._retries[item_id] >= 2:
             retry = None
@@ -6417,6 +6495,7 @@ class VintedFastLane:
             if listing:
                 self._log_result({"listing": listing, "search_id": target.get("id"), "verdict": "CRASHED",
                                   "reason": f"item check crashed: {exc!r}"[:200]})
+            self._try_again(f"vinted:{_raw_vinted_item_id(item)}")
             # Sweep 12-02: an error must not leave a FAST ping with no follow-up.
             self._followup_if_silent(item)
             raise
@@ -6427,6 +6506,38 @@ class VintedFastLane:
             if main_conn is not None:
                 main_conn.close()
             self._claimed_items.discard(f"vinted:{_raw_vinted_item_id(item)}")
+
+    def _try_again(self, item_id):
+        """Queue the item for a later poll, at most twice a run (as in _finish)."""
+        if self._retries[item_id] >= 2:
+            return False
+        self._retries[item_id] += 1
+        self._retry_due.add(item_id)
+        return True
+
+    def _save_feeds(self, state):
+        """Save the state. A row still owed a check is left out of the feeds'
+        memory: _retry_due dies with the run, so the next run must see it as new."""
+        owed = {key.removeprefix("vinted:") for key in set(self._retry_due)}
+        if owed:
+            state = {**state, "searches": {
+                feed: {**water, "ids": [i for i in water["ids"] if str(i) not in owed]}
+                if isinstance(water, dict) and isinstance(water.get("ids"), list) else water
+                for feed, water in state["searches"].items()
+            }}
+        with self._state_lock:
+            _save_state(self.state_path, state)
+
+    def _remember_judged_prices(self):
+        """The price each row had at its last verdict, from the decision log.
+
+        12-22: the price memory holds 40,000 rows, about a week. After that a
+        judged row's price cut met "already seen" and was dropped without a line."""
+        for record in engine._read_alert_log_records(self.log_path):
+            raw = str(record.get("item_id") or "").removeprefix("vinted:")
+            price = record.get("item_price")
+            if raw.isdigit() and isinstance(price, (int, float)) and price > 0:
+                self._row_price[raw] = price
 
     def _drain_pipelines(self, *, wait=False):
         remaining = []
@@ -6633,7 +6744,8 @@ class VintedFastLane:
         ):
             return listing, None, "marketplace title is not relevant to saved query"
         size_reason = _off_size_reason(listing, category) or _lane_reason(listing, search)
-        if size_reason:
+        coat_text = size_reason if _coat_needs_text(listing, search, size_reason) else None
+        if size_reason and not coat_text:
             return listing, None, size_reason
         # Audit 11-03: ~1,000 of ~2,700 item-page requests were for listings
         # the catalog row already rules out, each one delaying the brand feed.
@@ -6683,6 +6795,11 @@ class VintedFastLane:
         self.statuses[str(detail_status or "ERROR")] += 1
         if detail_status in {401, 403, 429}:
             raise VintedRequestBlocked(detail_status)
+        # 12-22: a page that timed out was judged without its description or
+        # photos, for good. After two more tries it still is.
+        if (details.get("_fetch_failed") or (detail_status or 0) >= 500) and self._try_again(item_id):
+            logger.info("vinted-fast page did not load, trying again: %s", _item_hash(item_id))
+            return None
         # Already deleted (seller or Vinted moderation). 10-26: "tom ford
         # sunlgasses" 404'd here, skipped the seller check, and alerted a dead link.
         if detail_status in {404, 410}:
@@ -6727,6 +6844,8 @@ class VintedFastLane:
             listing["additionalImages"] = [
                 {"imageUrl": image_url} for image_url in image_urls[1:8]
             ]
+        if coat_text and not _DESC_SAYS_42.search(str(description or "")):
+            return listing, None, coat_text
         if engine.has_excluded_single_e_shoe_width(search, listing):
             return listing, None, "configured shoe size has excluded E width"
         if not _fits_size_list(search, listing, category):
@@ -7150,6 +7269,8 @@ class VintedFastLane:
                 listing, category, hard_stop, search.get("query"),
             )
         if not isinstance(ai_result, dict):
+            if engine._deadline_timeout(hard_stop, 1) is None:
+                result["vinted_retry"] = "run ended before the photo check"
             self._finish(
                 conn,
                 result,
@@ -7225,6 +7346,8 @@ class VintedFastLane:
             strong_result = self._while_peeking(self._run_vinted_strong_vision, result, hard_stop)
             if not isinstance(strong_result, dict):
                 unavailable = result.get("vinted_strong_unavailable_reason") or "unknown"
+                if engine._deadline_timeout(hard_stop, 1) is None:
+                    result["vinted_retry"] = "run ended before the second look"
                 self._finish(
                     conn,
                     result,
@@ -7298,6 +7421,7 @@ class VintedFastLane:
             self._heal_models()
         state = self._state = _load_state(self.state_path)
         self._row_price = state.setdefault("row_prices", {})
+        self._remember_judged_prices()
         lane_conn = engine.init_db(self.seen_db_path)
         main_conn = _main_seen_connection(
             self.main_seen_db_path, self.seen_db_path
@@ -7426,7 +7550,7 @@ class VintedFastLane:
                     # Audit 11-17: a $10 PM shirt waited 11 s behind two pricier
                     # rows from its own poll. Stable sort: ties keep id order.
                     batch.sort(key=lambda pair: _share_of_cap(*pair))
-                    for item, target in batch:
+                    for position, (item, target) in enumerate(batch):
                         item_key = f"vinted:{_raw_vinted_item_id(item)}"
                         if item_key in self._claimed_items:
                             continue
@@ -7439,6 +7563,9 @@ class VintedFastLane:
                             self._pipeline_futures[0].exception()
                             self._drain_pipelines()
                             if self._pending_block is not None:
+                                # The restored cursor brings back new rows, not price cuts.
+                                self._retry_due.update(
+                                    f"vinted:{_raw_vinted_item_id(i)}" for i, _t in batch[position:])
                                 break  # the loop top backs off once, cursor restored
                         self._claimed_items.add(item_key)
                         self._retry_due.discard(item_key)
@@ -7455,8 +7582,7 @@ class VintedFastLane:
                     state["searches"][search_id] = next_water
                     if (not self.dry_run and not self._pipeline_futures
                             and self._pending_block is None):
-                        with self._state_lock:
-                            _save_state(self.state_path, state)
+                        self._save_feeds(state)
                 self._summary()
         finally:
             if self._pipeline_pool is not None:
@@ -7470,8 +7596,7 @@ class VintedFastLane:
                     extra = max(0, len(self._row_price) - VINTED_ROW_PRICES_MAX)
                     for raw in sorted(set(self._row_price) - self._row_touched, key=_numeric_id_key)[:extra]:
                         del self._row_price[raw]
-                    with self._state_lock:
-                        _save_state(self.state_path, state)
+                    self._save_feeds(state)
             faulthandler.cancel_dump_traceback_later()
             engine._download_listing_image = _engine_download_listing_image
             if self._feedback_thread is not None:

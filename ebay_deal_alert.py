@@ -2080,8 +2080,8 @@ def fetch_vinted_item_page_details(item_url):
     The current ``svc-catalogue`` response includes only the cover photo.
     The public item page embeds the item's photo list (``/f800/`` URLs), so
     the same request already needed for seller text supplies the fast lane's
-    image-first checks with every listing photo. Any parse or request failure
-    returns an empty mapping.
+    image-first checks with every listing photo. A parse failure returns an
+    empty mapping, a request that got no answer ``{"_fetch_failed": True}``.
     """
     try:
         resp = requests.get(
@@ -2091,7 +2091,7 @@ def fetch_vinted_item_page_details(item_url):
         )
     except requests.exceptions.RequestException as exc:
         logger.info("Could not fetch Vinted item page for %s: %s", item_url, exc)
-        return {}
+        return {"_fetch_failed": True}
     status = getattr(resp, "status_code", None)
     try:
         resp.raise_for_status()
@@ -4972,6 +4972,10 @@ _BENIGN_MENTIONS = re.compile(
     r"\b\w+(?:\s*(?:,|/|&|\band\b|\bor\b)\s*\w+)*[\s-]+free\b"  # stain and tear free, dog-free
     r"|\b\w+(?:\s*/\s*\w+)*\s*[:?\u2013-]\s*(?:none|n/?a)\b"  # "Stains: none", "stains? none"
     r"|\b\w+-inspired\b"  # golf-inspired, vintage-inspired
+    # 12-22: smell, fabric features and "stains? no" are not damage.
+    r"|\bmoth[\s-]*balls?\b|\banti[\s-]*stain\w*|\bstain[\s-]*(?:guard|shield|release)\b"
+    r"|\b(?:stains?|holes?|rips?|tears?|torn)(?:\s+or\s+(?:stains?|holes?|rips?|tears?))?"
+    r"\s*\?\s*(?:none|nope|no\b(?!\s+(?:idea|clue)))"
     r"|\binspired\s+(?:design|look|style|styling|pattern|print|motif|details?"
     r"|colou?r\w*|fit|feel|aesthetic)\b"
     r"|\bdogs?\s+(?:logo|print|motif|graphic|pattern|embroidery|design|emblem"
@@ -5897,7 +5901,7 @@ def is_relevant_marketplace_listing(listing, query):
 _NON_SHIRT_TITLE = re.compile(
     r"\b(?:sweaters?|vests?|gilets?|zip|pullovers?|cardigans?|jackets?|coats?|blazers?"
     r"|shorts|pants|trousers|chinos|jeans|polos?|tees?|t-shirts?|hoodies?|sweatshirts?"
-    r"|knits?|ties?)\b",
+    r"|knits?|ties?|suits?|tuxedos?|overcoats?|topcoats?|jumpers?|crew[\s-]?necks?|v[\s-]?necks?|turtle[\s-]?necks?)\b",
     re.IGNORECASE,
 )
 
@@ -5926,6 +5930,23 @@ def _replica_comparison_pattern():
     return _REPLICA_COMPARISON_RE
 
 
+_WORK_BAG_TITLE = re.compile(r"\b(?:brief\s?case|messenger|attach[eé])\b", re.IGNORECASE)
+_WORK_BAG_STRAP = re.compile(r"\b(?:cross[\s-]?body|shoulder\s+bag|saddle\s+bag)\b", re.IGNORECASE)
+
+
+def _comparison_hit(text, title):
+    """First comparison wording that isn't about the item's own brand: a
+    "Peter Millar" listing saying "classic Peter Millar style" is no knockoff."""
+    pattern = _replica_comparison_pattern()
+    own = str(title or "").lower()
+    for hit in pattern.finditer(text):
+        named = re.match(r"(?i)(.+?)(?:[ \t]+|-)(?:style|type)$", hit.group(0))
+        if named and named.group(1).lower() in own and not pattern.search(own):
+            continue
+        return hit
+    return None
+
+
 def _text_safety_hard_fails(haystack, category=None, title=None):
     """Deterministic, free (no AI call) gender/pet/packaging/counterfeit
     text signals - score_listing()'s "block 0", factored out so other call
@@ -5936,6 +5957,8 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
     # Car electronics: gender words ("my wife's car") say nothing about a detector.
     unisex = category in {"fragrance", "gift", "car-electronics"}
     text = _benign_text(haystack)
+    if title and _WORK_BAG_TITLE.search(title):
+        text = _WORK_BAG_STRAP.sub(" ", text)
     if not unisex and brand_in(text, GENDER_EXCLUDE_KEYWORDS):
         # Audit 11-23: 88 of 212 Vinted hits had no gender word in the title,
         # and descriptions aren't logged, so a false hit can't be audited.
@@ -5969,7 +5992,7 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
         return "button-down/button-up dress shirt not wanted (elite houses and Zegna exempted)"
     counterfeit_hit = COUNTERFEIT_SIGNALS.search(MARGIELA_REPLICA_LINE.sub(" ", text))
     if not counterfeit_hit:
-        counterfeit_hit = _replica_comparison_pattern().search(text)
+        counterfeit_hit = _comparison_hit(text, title)
     if counterfeit_hit:
         # The word is logged so an audit can spot honest uses ("golf-inspired").
         return f"counterfeit/replica listing language in title/description: {counterfeit_hit.group(0)!r}"
@@ -5977,6 +6000,17 @@ def _text_safety_hard_fails(haystack, category=None, title=None):
     if obfuscation_hit:
         return f"obfuscated/split brand name (counterfeit-listing pattern): {obfuscation_hit.group(0)!r}"
     return None
+
+
+# 12-22: "express shipping" or "a small gap" in a description is not the store.
+_LOGO_STYLE_TALK = re.compile(r"\b(?:quiet|stealth)\s+wealth\b|\bresort\s+wear\b|\bclub\s+collar\b")
+_PASS_PLAIN_WORDS = frozenset({"gap", "express", "arrow", "sonoma"})
+
+
+def _on_pass_list(title, description):
+    return brand_in(title, PASS_BRANDS) or brand_in(
+        description, [b for b in PASS_BRANDS if b not in _PASS_PLAIN_WORDS]
+    )
 
 
 def score_listing(listing, gap_report, shipping_cost=0.0, category=None):
@@ -6096,7 +6130,7 @@ def score_listing(listing, gap_report, shipping_cost=0.0, category=None):
         else:
             flags.append("fragrance authenticity, fill level, and bottle condition require photo check")
     else:
-        if category != "watches" and brand_in(haystack, PASS_BRANDS):
+        if category != "watches" and _on_pass_list(title, description):
             return {"verdict": "PASS", "reason": "brand on pass list", "listing": listing}
         # Only count a grab_on_sight/standard match if it appears near the START
         # of the title. Every real listing title observed this session, across
@@ -6118,7 +6152,7 @@ def score_listing(listing, gap_report, shipping_cost=0.0, category=None):
             brand_tier = "standard"
         # Title only: 55 of 74 Vinted hits matched descriptions ("open to
         # offers", "club collar"); the photo AI catches real logos (audit 11-03).
-        if brand_in(title.lower(), CORPORATE_LOGO_KEYWORDS):
+        if brand_in(_LOGO_STYLE_TALK.sub(" ", title), CORPORATE_LOGO_KEYWORDS):
             return {"verdict": "PASS", "reason": "corporate logo keyword match", "listing": listing}
         if brand_tier is None:
             flags.append("brand not recognized — manual check needed")
