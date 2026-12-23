@@ -117,7 +117,7 @@ def test_wool_shell_with_polyester_lining_and_plaid_lining_passes(tmp_path):
 
 
 def test_cheap_brand_new_seller_wrong_size_and_wrong_tag_are_skipped(tmp_path):
-    assert "under $745" in _coat(tmp_path / "a", "Barneys New York wool overcoat 42R black", 20, retail=600)[2]["reason"]
+    assert "under $745" in _coat(tmp_path / "a", "Barneys New York wool overcoat 42R black", 60, retail=600)[2]["reason"]
     assert not _coat(tmp_path / "b", "Barneys New York wool overcoat 42R black", 40, retail=1200, seller=NEW_SELLER)[0].called
     assert not _coat(tmp_path / "c", "Barneys New York wool overcoat 46R black", 40, retail=1200, tag="46R")[0].called
     assert not _coat(tmp_path / "d", "Barneys New York wool overcoat 42R black", 40, retail=1200, tag="46R")[0].called
@@ -260,3 +260,8 @@ def test_top_house_past_175_through_the_resale_path_is_quiet_too(tmp_path):
                           summary="Navy wool overcoat", brand="Brunello Cucinelli", tag="52", confidence="high")
     send.assert_called_once()
     assert not row.get("vinted_gap_coat") and engine.alert_urgency(send.call_args.args[0])[0] == 3
+
+
+def test_a_low_new_price_guess_does_not_beat_real_sold_prices(tmp_path):
+    """12-22: he wanted the $23 Barneys coat; the AI's guess for it new sat right at the $745 line."""
+    _coat(tmp_path, "Barneys New York wool overcoat 42R black", 23, retail=600)[0].assert_called_once()

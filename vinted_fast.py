@@ -3590,9 +3590,12 @@ def _gap_coat_reason(result):
     retail = float(row[1]) if row else engine._sane_ai_price(result.get("estimated_retail_price"))
     if retail is None:
         return "gap coat: no retail estimate"
-    if retail < VINTED_GAP_COAT_MIN_RETAIL:
-        return f"gap coat: ~${retail:g} new, under ${VINTED_GAP_COAT_MIN_RETAIL:g}"
     paid = result["vinted_expected_paid"]
+    # 12-22 ($23 Barneys coat he wanted): a maker he named, with real sold prices, isn't
+    # refused at 40% of them because the AI guessed $600 new instead of $750.
+    proven = None if row or _pure_cashmere_coat(listing.get("title")) else _gap_coat_sold(listing.get("title"))
+    if retail < VINTED_GAP_COAT_MIN_RETAIL and not (proven and paid <= proven[0] * 0.4):
+        return f"gap coat: ~${retail:g} new, under ${VINTED_GAP_COAT_MIN_RETAIL:g}"
     off = 1 - paid / retail
     result["vinted_gap_off_retail_pct"] = round(off * 100)
     result["vinted_gap_retail"] = retail
@@ -3890,12 +3893,18 @@ def _price_table_base_row(result, summary=""):
     if (brand, "hat") in VINTED_PRICE_TABLE and _HAT.search(title) and (
             brand == "peter millar" or not _PRICE_TABLE_SKIP.search(title)):
         return VINTED_PRICE_TABLE[(brand, "hat")]
-    if ((brand, "knit polo") in VINTED_PRICE_TABLE and _KNIT_POLO.search(f"{title} {result.get('vinted_fabric_tag') or ''}")
+    # W1223: "Zegna polo" with "100% cashmere" on the care tag took the $50 cotton row:
+    # only the title and the photo summary were read. Now the tag and stated percentages too.
+    cloth = _knit_fabric(result) or ""
+    knit_cloth = "cashmere" in cloth or cloth in {"wool", "silk"}
+    if ((brand, "knit polo") in VINTED_PRICE_TABLE
+            and (knit_cloth or _KNIT_POLO.search(f"{title} {result.get('vinted_fabric_tag') or ''}"))
             and re.search(r"\bpolo", _PRICE_TABLE_NOT_A_POLO.sub(" ", title), re.I)):
         return VINTED_PRICE_TABLE[(brand, "knit polo")]
     # Knit/wool Zegna polos sell like sweaters ($67), not cotton polos ($36).
-    if brand == "zegna" and re.search(r"\bpolo", title, re.I) and _KNIT_POLO.search(f"{title} {summary or ''}"):
-        knit = "cashmere" if re.search(r"cashmere", f"{title} {summary or ''}", re.I) else "sweater"
+    if brand == "zegna" and re.search(r"\bpolo", title, re.I) and (
+            knit_cloth or _KNIT_POLO.search(f"{title} {summary or ''}")):
+        knit = "cashmere" if re.search(r"cashmere", f"{title} {summary or ''} {cloth}", re.I) else "sweater"
         return VINTED_PRICE_TABLE[(brand, knit)]
     if _PRICE_TABLE_SKIP.search(title):
         return None
