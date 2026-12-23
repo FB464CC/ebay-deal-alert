@@ -179,3 +179,14 @@ def test_a_closet_sale_blurb_does_not_make_a_mens_shirt_womens(title, text, mens
     ("canali coat", "men's or women's coat", True)])
 def test_a_briefcase_for_either_is_not_a_womens_bag(title, text, blocked):
     assert bool(engine._text_safety_hard_fails(f"{title} {text}", "work-bags", title)) is blocked
+
+
+@pytest.mark.parametrize("title,size,price,feed,opened", [
+    ("Kiton Mens Burgundy Pink White Gingham Check Button Up Shirt Size L", "L", 126, "kiton", False),
+    ("Kiton Mens Burgundy Pink White Gingham Check Button Up Shirt Size L", "L", 25, "kiton", True),
+    ("Canali Wool Cashmere Full Length Overcoat", "L", 200, "overcoat", False)])
+def test_a_row_that_costs_too_much_is_not_opened_again(tmp_path, title, size, price, feed, opened):
+    """12-22, first live run: 15 of 43 verdicts were rechecks of plainly overpriced rows."""
+    lane = _lane(tmp_path, _row(reason="size L", title=title, item_price=float(price)))
+    item = {**_item(title, price, size), "item_box": {"first_line": title.split()[0]}}
+    assert bool(_look(lane, item, {"id": f"feed-text-{feed}", "query": feed})) is opened

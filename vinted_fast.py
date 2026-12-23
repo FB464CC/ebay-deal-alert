@@ -6673,8 +6673,10 @@ class VintedFastLane:
             return "size mismatch for saved search"
         if target.get("new_only") and not re.match(r"new\b", str(listing.get("condition") or ""), re.IGNORECASE):
             return "brand-new only search"
+        shipping = engine.get_shipping_cost(listing)
+        # Without "price" every value check below reads "unknown" and lets the row through.
         result = {"listing": listing, "item_price": price, "search_id": target.get("id"), "category": category,
-                  "shipping_cost": engine.get_shipping_cost(listing)}
+                  "shipping_cost": shipping, "price": (price + shipping) * (1 + engine.SALES_TAX_RATE)}
         _set_vinted_negotiation_prices(result)
         if category in VINTED_APPAREL_CATEGORIES:
             _vinted_brand_and_floor(result)
