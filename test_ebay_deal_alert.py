@@ -13890,7 +13890,7 @@ class WeeklyDigestCountsOnlyReviewAlerts(unittest.TestCase):
         self.assertIn("Vinted: 1 verified, 1 FAST, 1 offer/message", message)
         self.assertIn("$42.50 Wool coat https://www.vinted.com/items/123", message)
         self.assertNotIn("Old coat", message)
-        self.assertIn("0 alerts", message)
+        self.assertIn("3 alerts this week", message)
 
     def test_blocked_records_are_not_counted_as_alerts(self):
         ts = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
@@ -13935,7 +13935,7 @@ class WeeklyDigestCountsOnlyReviewAlerts(unittest.TestCase):
 
         message = self._digest_message(records)
 
-        self.assertTrue(message.startswith("2 DELIVERY FAILURES - eBay: 1 alerts"), message)
+        self.assertTrue(message.startswith("2 DELIVERY FAILURES - 1 alerts"), message)
         self.assertIn("(2 blocked)", message)
         self.assertIn("1 Steal", message)
         self.assertNotIn("Great Deal", message)

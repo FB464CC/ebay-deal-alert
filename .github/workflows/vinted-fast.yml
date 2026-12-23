@@ -73,6 +73,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           nohup bash -c 'while sleep 600; do bash tools/watch_lane.sh poll.yml -f force=true; done' >/tmp/watch.log 2>&1 &
 
@@ -159,8 +161,13 @@ jobs:
         if: failure()
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           printf 'Vinted lane crashed, run %s' "$GITHUB_RUN_ID" \
             | curl --fail --silent --show-error --max-time 10 \
                 -H 'Title: Vinted lane crashed' --data-binary @- \
-                "https://ntfy.sh/${NTFY_TOPIC}"
+                "https://ntfy.sh/${NTFY_TOPIC}" \
+            || curl --fail --silent --show-error --max-time 10 -o /dev/null \
+                -d "chat_id=${TELEGRAM_CHAT_ID}" -d "text=Vinted lane crashed, run $GITHUB_RUN_ID" \
+                "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"

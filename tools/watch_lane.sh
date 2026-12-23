@@ -19,4 +19,7 @@ sleep "${WATCH_WAIT:-120}"
 n=$(live) || exit 0; [ "$n" = 0 ] || exit 0
 if gh workflow run "$wf" -R "$R" --ref main "$@"; then msg="$wf had stopped. Restarted it."; else msg="$wf has stopped and the restart FAILED."; fi
 echo "$msg"; [ -e "$told" ] && exit 0
-curl -fsS -m 10 -H "Title: Deal bot lane was down" -H "Priority: 4" -d "$msg" "https://ntfy.sh/${NTFY_TOPIC}" >/dev/null && touch "$told"
+# 12-22: ntfy refused one GitHub machine for a whole run (429), so Telegram is the backup.
+{ curl -fsS -m 10 -H "Title: Deal bot lane was down" -H "Priority: 4" -d "$msg" "https://ntfy.sh/${NTFY_TOPIC}" >/dev/null ||
+  curl -fsS -m 10 -d "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=Deal bot lane was down: $msg" \
+    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" >/dev/null; } && touch "$told"

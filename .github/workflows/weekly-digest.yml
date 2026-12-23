@@ -37,7 +37,22 @@ jobs:
           restore-keys: |
             vinted-fast-state-v1-
 
+      # The Vinted lane's AI spend lives in this cache; the checked-out ai_spend.db
+      # is only the eBay lane's.
+      - name: Keep the eBay AI ledger beside the Vinted one
+        run: mv ai_spend.db ebay_ai_spend.db || true
+
+      - name: Restore Vinted AI spend ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: ai_spend.db
+          key: ai-spend-db-v1-digest-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ai-spend-db-v1-
+
       - name: Send weekly digest
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python ebay_deal_alert.py --weekly-digest

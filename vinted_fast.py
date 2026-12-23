@@ -6321,6 +6321,12 @@ class VintedFastLane:
         # Sweep 12-02: False = nothing went to the phone, so callers must not log
         # it as sent; a Telegram copy counts (a resend would duplicate it).
         # FAST goes out on the feed loop and nobody reads its answer: don't hold the feeds.
+        # 12-22: "message the seller" and CHECK UNFINISHED pings had no Telegram copy, so
+        # a machine ntfy refuses all run lost them.
+        if not mirrored:
+            mirrored = engine.telegram_mirror(
+                title, message, headers.get("Click"), image_url, silent=int(priority) < 3,
+            )
         if hasattr(mirrored, "join") and tags != "zap":  # the thread is truthy even when its send failed
             mirrored.join(timeout=25)
             return mirrored.sent == [True]

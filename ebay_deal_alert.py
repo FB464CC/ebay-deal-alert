@@ -8971,8 +8971,7 @@ def _send_ntfy_notice(message, title, priority=3, tags=None):
     headers = {"Title": _ascii_safe_header(title), "Priority": str(priority)}
     if tags:
         headers["Tags"] = ",".join(tags)
-    if priority >= 4:
-        telegram_mirror(title, message)
+    mirrored = telegram_mirror(title, message) if priority >= 4 else False
     try:
         resp = requests.post(
             f"https://ntfy.sh/{NTFY_TOPIC}",
@@ -8984,7 +8983,14 @@ def _send_ntfy_notice(message, title, priority=3, tags=None):
         return True
     except requests.exceptions.RequestException:
         logger.exception("Failed to send ntfy notice %r", title)
+    # 12-22: ntfy refused (429) every post from one GitHub machine for a whole
+    # run. Any notice falls back to Telegram, and a delivered copy counts as
+    # sent, so callers don't send it again on every pass.
+    mirrored = mirrored or telegram_mirror(title, message)
+    if not mirrored:
         return False
+    mirrored.join(timeout=25)
+    return mirrored.sent == [True]
 
 
 def notify_bot_down(message, title="[ALERT-BOT DOWN]"):
@@ -11363,18 +11369,24 @@ def _weekly_ai_spend(now):
     """
     month = now.strftime("%Y-%m")
     current_total = 0.0
-    try:
-        # sqlite3.Connection's context manager commits/rolls back but does not
-        # close the handle. Use closing() like every other ledger path here so
-        # weekly digest reads do not leak a Windows file handle.
-        with closing(sqlite3.connect(AI_SPEND_DB_PATH)) as ledger:
-            row = ledger.execute(
-                "SELECT reserved_usd FROM ai_paid_spend WHERE month = ?", (month,)
-            ).fetchone()
-            if row:
-                current_total = float(row[0] or 0)
-    except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
-        logger.warning("Unable to read paid-AI spend for weekly digest: %s", exc)
+    paths = [Path(AI_SPEND_DB_PATH)]
+    # weekly-digest.yml puts the eBay lane's ledger here: each lane keeps its own.
+    ebay_ledger = paths[0].with_name("ebay_ai_spend.db")
+    if ebay_ledger.exists():
+        paths.append(ebay_ledger)
+    for path in paths:
+        try:
+            # sqlite3.Connection's context manager commits/rolls back but does not
+            # close the handle. Use closing() like every other ledger path here so
+            # weekly digest reads do not leak a Windows file handle.
+            with closing(sqlite3.connect(path)) as ledger:
+                row = ledger.execute(
+                    "SELECT reserved_usd FROM ai_paid_spend WHERE month = ?", (month,)
+                ).fetchone()
+                if row:
+                    current_total += float(row[0] or 0)
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            logger.warning("Unable to read paid-AI spend for weekly digest: %s", exc)
 
     previous_total = 0.0
     state = _load_weekly_digest_state()
@@ -11853,13 +11865,19 @@ def send_weekly_digest():
     # received - verdict REVIEW (sent). append_alert_log() also writes PASS
     # (blocked/rejected) records to the same log, and counting them here
     # presented a week heavy on blocked junk as if those were alerts.
-    alert_count = len(delivered_records)
+    # Vinted pings count too: the 12-20 digest opened with "0 alerts this week"
+    # in a week with 13 Vinted pings.
+    alert_count = len(delivered_records) + sum(
+        bool(record.get("delivered") or record.get("vinted_instant_alerted"))
+        or record.get("verdict") in {"OFFER_ALERTED", "ALERTED"}
+        for record in recent_vinted
+    )
     failed_count = len(failed_delivery_records)
     blocked_count = len(blocked_records)
     message = ""
     if failed_count:
         message += f"{failed_count} DELIVERY FAILURE{'' if failed_count == 1 else 'S'} - "
-    message += f"eBay: {alert_count} alerts {window_label}"
+    message += f"{alert_count} alerts {window_label}"
     if blocked_count:
         message += f" ({blocked_count} blocked)"
     if rating_parts:
@@ -11899,7 +11917,10 @@ def send_weekly_digest():
     message += f"\nTop brand/search: {top_label}"
     message += (
         f"\nAI dollars spent: ${weekly_ai_spend:.2f} "
-        "(effective peak-rate estimate since prior digest)"
+        "(effective peak-rate estimate "
+        # The digest job can't save its snapshot, so there is usually none.
+        + ("since prior digest)" if _load_weekly_digest_state().get("month") == now.strftime("%Y-%m")
+           else "this month so far)")
     )
     if paid_budget_snapshot and paid_budget_snapshot["exhausted"]:
         message += (
@@ -11945,6 +11966,10 @@ def send_weekly_digest():
             last_exc = exc
             if attempt < 2:
                 time.sleep(2 ** attempt)
+    # 12-22: ntfy can refuse one GitHub machine all day; the digest has no second run.
+    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and _telegram_send(f"[Weekly Digest]\n{message}"):
+        _persist_weekly_ai_spend_snapshot(now, current_ai_total)
+        return
     raise last_exc
 
 
