@@ -8126,6 +8126,9 @@ class VintedFastLane:
         if not self.searches:
             logger.warning("vinted-fast has no enabled Vinted searches")
             return {"requests": 0, "new_items": 0, "backoffs": 0}
+        # Like the main engine's run(), discard the previous run's in-memory
+        # notice. The durable spending ledger remains the source of truth.
+        engine._PAID_AI_BUDGET_EXHAUSTION = None
         if str(os.environ.get("OPENROUTER_API_KEY") or "").strip():
             self._heal_models()
         state = self._state = _load_state(self.state_path)
