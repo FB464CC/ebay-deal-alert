@@ -8,6 +8,7 @@ from test_w1222_fix_silent import _run
 def test_new_lane_run_does_not_reuse_previous_budget_exhaustion(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, '_PAID_AI_BUDGET_EXHAUSTION', {
         'exhausted': True, 'event_key': 'stale', 'cap_usd': 1, 'reserved_usd': 1,
+        '_ledger_paths': ('a-previous-ledger.db',),
     })
     lane = _lane(tmp_path, searches=[SEARCH], run_seconds=0.1)
     with mock.patch.object(engine, '_notify_paid_ai_budget_exhausted_once') as notify:

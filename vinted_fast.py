@@ -6712,7 +6712,9 @@ class VintedFastLane:
                         "3", "warning", listing.get("itemWebUrl"),
                         item_id=listing.get("itemId"), silent_mirror=True,
                     )
-            elif verdict != "OFFER_ALERTED" and not retry:
+            elif verdict == "OFFER_ALERTED":
+                self._followed_up.add(listing.get("itemId"))  # the offer was already sent
+            elif not retry:
                 self._followed_up.add(listing.get("itemId"))
                 self._ntfy(
                     _ping_name(result, result.get("item_price"), "SKIP "),
@@ -8126,9 +8128,13 @@ class VintedFastLane:
         if not self.searches:
             logger.warning("vinted-fast has no enabled Vinted searches")
             return {"requests": 0, "new_items": 0, "backoffs": 0}
-        # Like the main engine's run(), discard the previous run's in-memory
-        # notice. The durable spending ledger remains the source of truth.
-        engine._PAID_AI_BUDGET_EXHAUSTION = None
+        # A notice from another ledger does not describe this run's budget.
+        # Keep notices from the current ledger, including ones set before run().
+        snapshot = engine._PAID_AI_BUDGET_EXHAUSTION
+        if snapshot and snapshot.get("_ledger_paths") and (
+            tuple(snapshot["_ledger_paths"]) != tuple(engine._paid_ai_ledger_paths())
+        ):
+            engine._PAID_AI_BUDGET_EXHAUSTION = None
         if str(os.environ.get("OPENROUTER_API_KEY") or "").strip():
             self._heal_models()
         state = self._state = _load_state(self.state_path)

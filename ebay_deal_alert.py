@@ -7407,6 +7407,7 @@ def _paid_ai_budget_snapshot(required_usd=0.0, now=None):
 def _record_paid_ai_budget_exhaustion(snapshot):
     global _PAID_AI_BUDGET_EXHAUSTION
     _PAID_AI_BUDGET_EXHAUSTION = dict(snapshot)
+    _PAID_AI_BUDGET_EXHAUSTION["_ledger_paths"] = tuple(_paid_ai_ledger_paths())
 
 
 def _reserve_paid_ai_spend(amount_usd, kind="unknown"):
