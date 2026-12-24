@@ -7323,25 +7323,11 @@ class VintedFastLane:
                 durable = _load_state(self.state_path)
                 durable["blocked_notice_sent"] = sent
                 _save_state(self.state_path, durable)
-            def send_notice():
-                delivered = False
-                try:
-                    delivered = self._ntfy(
-                        "Vinted is blocking the bot",
-                        "It has been shut out for about an hour, so no deals can come through right now. "
-                        "It keeps retrying by itself; nothing for you to do.",
-                        "2", "zzz", silent_mirror=True)
-                finally:
-                    if not delivered:
-                        with self._state_lock:
-                            if state.get("blocked_notice_sent") == sent:
-                                state.pop("blocked_notice_sent", None)
-                            durable = _load_state(self.state_path)
-                            if durable.get("blocked_notice_sent") == sent:
-                                durable.pop("blocked_notice_sent", None)
-                                _save_state(self.state_path, durable)
-
-            self._blocked_notice = _in_background(send_notice)
+            self._blocked_notice = _in_background(
+                self._ntfy, "Vinted is blocking the bot",
+                "It has been shut out for about an hour, so no deals can come through right now. "
+                "It keeps retrying by itself; nothing for you to do.",
+                "2", "zzz", silent_mirror=True)
         except Exception as exc:  # a notice must never cost a feed read
             logger.warning("vinted-fast blocked notice failed: %s", exc)
 
