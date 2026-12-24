@@ -6992,7 +6992,21 @@ class VintedFastLane:
             self._process_item(conn, main_conn, item, target, deadline)
         except VintedRequestBlocked:
             # A price cut is not "new" to the restored cursor, so ask for it by id.
-            self._retry_due.add(f"vinted:{_raw_vinted_item_id(item)}")
+            key = f"vinted:{_raw_vinted_item_id(item)}"
+            self._retry_due.add(key)
+            if key in self._instant_pinged:
+                # The verdict is still owed, but the FAST ping already happened.
+                # Persist that fact so a restarted lane does not ping it again.
+                try:
+                    listing = marketplaces._vinted_item_to_listing(item)
+                    if listing:
+                        self._log_result({
+                            "listing": listing, "search_id": target.get("id"),
+                            "item_price": marketplaces._to_float((item.get("price") or {}).get("amount")),
+                            "verdict": "RETRY", "reason": "retry on a later poll: Vinted blocked the item check",
+                        })
+                except Exception as exc:
+                    logger.warning("vinted-fast could not record blocked FAST ping: %s", exc)
             raise  # not marked seen: the poll after the backoff retries it
         except Exception as exc:
             # 12-21: a crash left no row, so the audit could not see it.
