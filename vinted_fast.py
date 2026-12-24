@@ -2157,6 +2157,8 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     # Owner 11-11: a FAST ping went out for a "Zegna Sport" fleece. Mainline only.
     if brand_key == "zegna" and _VINTED_ZEGNA_DIFFUSION.search(title):
         return "Z Zegna / Zegna Sport diffusion line, mainline Zegna only"
+    if BLOCK_EVENT_TITLES and (hit := _BLOCKED_TITLE_WORDS.search(title)):
+        return f"title says '{hit.group(0)}' (alert audit 12-24)"
     if brand_key == "canali" and re.search(r"\bproposta\b", title, re.IGNORECASE):
         return "Canali Proposta line, mainline Canali only (owner 12-07)"
     if wanted_shoes:
@@ -4121,6 +4123,13 @@ _PM_NOT_A_POLO = re.compile(
 # (he likes those). False goes back to the 12-08 rule (Crown Crafted, Gamecocks or a visible crown).
 PM_POLOS_OFF = bool(engine._CONFIG.get("VINTED_PM_POLOS_OFF", True))
 _PM_POLO_OFF = "Peter Millar polos are off (owner 12-21)"
+# Alert audit 12-24: all six of these pings failed the full check or were the Sport line.
+# "Zegna sport shirt" stays: there the words name the garment. False switches the rule off.
+BLOCK_EVENT_TITLES = bool(engine._CONFIG.get("VINTED_BLOCK_EVENT_TITLES", True))
+_BLOCKED_TITLE_WORDS = re.compile(
+    r"\b(?:pga|ryder\s+cup|faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
+    r"(?![\s-]+(?:\w+[\s-]+)?(?:collar|trim|lin))"
+    r"|zegna\s*sports?(?![\s-]*(?:shirts?|coats?|jackets?|blazers?)\b))\b", re.IGNORECASE)
 
 
 def _pm_plain_polo_reason(result):
