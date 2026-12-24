@@ -6701,11 +6701,11 @@ class VintedFastLane:
         listing = result.get("listing") or {}
         if result.get("vinted_instant_alerted") or listing.get("itemId") in self._instant_pinged:
             repeat = listing.get("itemId") in self._followed_up
-            self._followed_up.add(listing.get("itemId"))
             if verdict in {"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"}:
                 # 12-01: a $20 Zegna cashmere FAST ping got "SKIP: Failed the
                 # full check" when the AI was down; nothing had failed.
                 if not repeat:  # a retried outage pings once
+                    self._followed_up.add(listing.get("itemId"))
                     self._ntfy(
                         _ping_name(result, result.get("item_price")),
                         self._followup_numbers(result, "Couldn't check the photos: your call"),
@@ -6713,6 +6713,7 @@ class VintedFastLane:
                         item_id=listing.get("itemId"), silent_mirror=True,
                     )
             elif verdict != "OFFER_ALERTED" and not retry:
+                self._followed_up.add(listing.get("itemId"))
                 self._ntfy(
                     _ping_name(result, result.get("item_price"), "SKIP "),
                     self._followup_numbers(result, _plain_skip(result) or verdict, skip=True),
