@@ -7690,6 +7690,10 @@ def _call_openrouter_text_json(prompt, timeout=15, models=None):
         timeout=timeout,
     )
     _notice_ai_account_empty(resp, "OpenRouter")
+    if resp.status_code == 402:
+        # The provider refused the request before running it. Leaving this
+        # reservation charged would exhaust our own budget while credits are empty.
+        _settle_paid_ai_spend(AI_PAID_TEXT_RESERVATION_USD, 0.0)
     if resp.status_code in (400, 404) and len(models) > 1:
         # One retired model id refuses the whole request (seen live 12-23), unbilled.
         _settle_paid_ai_spend(AI_PAID_TEXT_RESERVATION_USD, 0.0)
