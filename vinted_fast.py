@@ -2159,6 +2159,11 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "Z Zegna / Zegna Sport diffusion line, mainline Zegna only"
     if BLOCK_EVENT_TITLES and (hit := _BLOCKED_TITLE_WORDS.search(title)):
         return f"title says '{hit.group(0)}' (alert audit 12-24)"
+    if (
+        TOM_FORD_NO_SMALL_GOODS and brand_key == "tom ford"
+        and (_VINTED_EYEWEAR.search(title) or _TOM_FORD_SMALL.search(title)) and not _TOM_FORD_WANTED.search(title)
+    ):
+        return "Tom Ford fragrance, eyewear or small leather goods (alert audit 12-24)"
     if brand_key == "canali" and re.search(r"\bproposta\b", title, re.IGNORECASE):
         return "Canali Proposta line, mainline Canali only (owner 12-07)"
     if wanted_shoes:
@@ -4123,6 +4128,17 @@ _PM_NOT_A_POLO = re.compile(
 # (he likes those). False goes back to the 12-08 rule (Crown Crafted, Gamecocks or a visible crown).
 PM_POLOS_OFF = bool(engine._CONFIG.get("VINTED_PM_POLOS_OFF", True))
 _PM_POLO_OFF = "Peter Millar polos are off (owner 12-21)"
+# Alert audit 12-24: five Tom Ford pings were scent, aviators or passport holders. Clothes and
+# work bags (the 12-15 bag lane) still pass. False switches the rule off.
+TOM_FORD_NO_SMALL_GOODS = bool(engine._CONFIG.get("VINTED_TOM_FORD_NO_SMALL_GOODS", True))
+_TOM_FORD_SMALL = re.compile(
+    r"\b(?:perfumes?|colognes?|fragrances?|parfums?|eau\s+de|edp|edt|body\s+(?:spray|mist)|\d+\s?ml|oud"
+    r"|decants?|atomizer|lipsticks?|lip\s+(?:color|balm)|beard\s+oil|candles?"
+    r"|(?:optical|eyeglass)\s+frames?|passport|wallets?|billfolds?|(?:credit\s+)?card\s?(?:holders?|cases?)"
+    r"|money\s?clips?|key\s?(?:chains?|rings?|fobs?|holders?)|coin\s+(?:purse|pouch|case)s?)\b", re.IGNORECASE)
+_TOM_FORD_WANTED = re.compile(  # a garment or work bag that only mentions a pocket, a scent or a case
+    r"\b(?:brief\s?cases?|messenger|satchel|totes?|(?:work|laptop|duffle|weekend)\s+bags?|suits?|jackets?|blazers?"
+    r"|coats?|shirts?|polos?|tees?|ties?|trousers|pants|jeans|sweaters?|cardigans?|knit\w*)\b", re.IGNORECASE)
 # Alert audit 12-24: all six of these pings failed the full check or were the Sport line.
 # "Zegna sport shirt" stays: there the words name the garment. False switches the rule off.
 BLOCK_EVENT_TITLES = bool(engine._CONFIG.get("VINTED_BLOCK_EVENT_TITLES", True))
