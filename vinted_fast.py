@@ -867,18 +867,38 @@ VINTED_MAX_ALL_IN_BY_BRAND = {
 
 # Owner 12-25: "idk if i wanna pay more than $100". The most any Vinted ping may cost,
 # shipping, fee and tax included, whatever the maker. An offer is judged on the price offered. 0 = off.
+# "I hate hard numbers bc if a kiton one pops up for $150 i gotta cop it": past the limit a
+# piece still pings, after the full check, at this share or less of real sold prices. Never on
+# the AI's guess. (Kiton suit listed at $150: ~$175-180 all-in on $500, 36%.) 0 = no exception.
 VINTED_MAX_ALL_IN = float(engine._CONFIG.get("VINTED_MAX_ALL_IN", 0))
+VINTED_OVER_MAX_USED_SHARE = float(engine._CONFIG.get("VINTED_OVER_MAX_USED_SHARE", 0))
 
 
 def _over_max_all_in(paid):
     return bool(VINTED_MAX_ALL_IN and paid is not None and paid > VINTED_MAX_ALL_IN)
 
 
+def _real_used_price(result):
+    """What this piece sells for used, from sold listings only, or None."""
+    row = _price_table_row(result)
+    if row is not None:
+        return float(row[0])
+    if _lane_kind(result.get("search_id")) == "overcoat":
+        sold = _gap_coat_sold((result.get("listing") or {}).get("title"))
+        return float(sold[0]) if sold else None
+    return VINTED_WATCH_VALUE_CAPS.get(result.get("search_id"))
+
+
 def _max_all_in_reason(result):
     paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
-    if _over_max_all_in(paid):
-        return f"~${paid:.0f} all-in is over his ${VINTED_MAX_ALL_IN:g} most for anything (owner 12-25)"
-    return None
+    if not _over_max_all_in(paid):
+        return None
+    used = _real_used_price(result)
+    if used and paid <= used * VINTED_OVER_MAX_USED_SHARE:
+        return None
+    return f"~${paid:.0f} all-in is over his ${VINTED_MAX_ALL_IN:g} limit" + (
+        f" and {paid / used:.0%} of the ~${used:g} used price (needs {VINTED_OVER_MAX_USED_SHARE:.0%})"
+        if used else ", no sold price known")
 
 
 def _brand_all_in_cap(result):

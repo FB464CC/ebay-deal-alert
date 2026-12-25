@@ -100,6 +100,34 @@ def conservative(rec):
     return (a + b) / 2 if a is not None and b is not None else a
 
 
+# Owner 12-25: "track all of the ones that missed bc of price ... esp if its like crazy".
+_PRICE_MISS = re.compile(
+    r"^price table:|^watch can't be a steal|exceeds \d+% of conservative|all-in cap for this brand"
+    r"|over his \$|^over max price|^gap coat: (?:~?\$|\d+% off)|^coat too dear")
+_USED_IN_REASON = re.compile(r"(?:half the ~?|conservative |of the ~)\$([\d.]+)")
+
+
+def price_misses(rows):
+    """[(share of used price, used, row)], cheapest first, once per item. Peter Millar, which
+    he has enough of, comes last."""
+    alerted = {r.get("item_id") for r in rows if is_alert(r)}
+    best = {}
+    for r in rows:
+        reason, paid = str(r.get("reason") or ""), all_in(r)
+        if r.get("verdict") != "REJECTED" or r.get("item_id") in alerted or not paid or not _PRICE_MISS.search(reason):
+            continue
+        said = _USED_IN_REASON.search(reason)
+        used = _num(said.group(1).rstrip(".")) if said else (table_row(r) or (None,))[0]
+        if used and (r.get("item_id") not in best or paid / used < best[r.get("item_id")][0]):
+            best[r.get("item_id")] = (paid / used, used, r)
+    return sorted(best.values(), key=lambda t: ("millar" in str(t[2].get("title")).lower(), t[0]))
+
+
+def price_miss_line(miss):
+    share, used, r = miss
+    return f"{share * 100:.0f}% of {_money(used)} used | {_line(r)}"
+
+
 def analyze(rows):
     decisions = [r for r in rows if r.get("type") != "feedback"]
     feedback = [r for r in rows if r.get("type") == "feedback"]
@@ -144,6 +172,7 @@ def analyze(rows):
     # Owner council 12-15: lane listings at <= 70% of a top house's row that
     # missed the Great/Steal bar; logged, never pinged.
     rep["good_band"] = [r for r in decisions if r.get("lane_good_band") is True]
+    rep["price_misses"] = price_misses(decisions)
     return rep
 
 
@@ -173,6 +202,8 @@ def report_md(rep):
          *(f"- {b} {p}: AI {'over' if d > 0 else 'under'}estimates by {abs(d):.0f}% "
            f"(median {_money(med)} vs row {_money(rowv)}, n={n})"
            for (b, p), n, med, rowv, d in rep["calibration"]), "",
+         f"## Missed on price alone: {len(rep.get('price_misses', []))} (closest 40)",
+         *(f"- {price_miss_line(m)}" for m in rep.get("price_misses", [])[:40]), "",
          f"## Coat/bag Good band (not pinged): {len(rep.get('good_band', []))}",
          *(f"- {good_band_line(r)}" for r in rep.get("good_band", []))]
     return "\n".join(L) + "\n"
@@ -193,6 +224,8 @@ def push_body(rep):
         out.append("Gaps: " + ", ".join(f"{b} {p} x{n}" for (b, p), n in rep["gaps"][:3]))
     for m, r in rep["near"][:3]:
         out.append(f"Near +{m * 100:.0f}%: {str(r.get('title'))[:30]} {r.get('url', '')}")
+    out += [f"Price miss: {m[0] * 100:.0f}% {str(m[2].get('title'))[:35]} {_money(all_in(m[2]))} "
+            f"{m[2].get('url', '')}" for m in rep.get("price_misses", [])[:3]]
     if rep.get("good_band"):
         out.append(f"Good band: {len(rep['good_band'])} (coat/bag, not pinged)")
         out += [f"GB: {good_band_line(r)}" for r in rep["good_band"][:3]]
