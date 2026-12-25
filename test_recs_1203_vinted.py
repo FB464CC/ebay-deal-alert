@@ -364,7 +364,8 @@ def _instant(tmp_path, age_m, price=6.86):
     return sent, ntfy
 
 
-def test_fast_ping_skips_a_day_old_listing_at_a_tiny_price(tmp_path):
+def test_fast_ping_skips_a_day_old_listing_at_a_tiny_price(tmp_path, monkeypatch):
+    monkeypatch.setattr(fast, "VINTED_FAST_PING_MAX_AGE_MINUTES", 0)  # this rule alone; test_old_listing_waits.py covers the switch
     sent, ntfy = _instant(tmp_path, 0)
     assert sent and ntfy.called  # fresh: still pings
     (tmp_path / "stale").mkdir()

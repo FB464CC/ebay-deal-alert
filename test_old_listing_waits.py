@@ -15,5 +15,5 @@ def test_old_listing_waits_for_the_check(tmp_path, limit, age, pings):
     assert bool(sent) is pings and ntfy.called is pings
 
 
-def test_ships_off():
-    assert fast.VINTED_FAST_PING_MAX_AGE_MINUTES == 0
+def test_is_on():
+    assert fast.VINTED_FAST_PING_MAX_AGE_MINUTES == 10

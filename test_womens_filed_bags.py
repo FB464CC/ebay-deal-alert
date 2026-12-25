@@ -38,5 +38,5 @@ def test_the_switch_does_not_open_womens_clothes_or_watches(tmp_path):
     assert reason == "Vinted category is women, not menswear"
 
 
-def test_the_switch_ships_off():
-    assert fast.WOMENS_FILED_BAGS_OK is False
+def test_the_switch_is_on():
+    assert fast.WOMENS_FILED_BAGS_OK is True
