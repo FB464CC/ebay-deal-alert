@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 import alert_text
+import closet_gaps
 import ebay_deal_alert as engine
 import platforms as marketplaces
 
@@ -79,6 +80,9 @@ _LANE_BY_SEARCH_ID = {s["id"]: s["lane"] for s in VINTED_LANE_SEARCHES}
 # Polls of the brand feed per text-feed poll. Keep 1: the www.vinted.com
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
 # answered 429 every ~45 s and the 60 s backoffs blinded the lane half the time.
+# Owner's closet gaps, quiet alerts; empty (default) adds nothing at all.
+VINTED_CLOSET_GAPS = closet_gaps.load(engine._CONFIG.get("VINTED_CLOSET_GAPS", []))
+VINTED_CLOSET_GAP_PINGS_PER_RUN = 3  # per gap
 VINTED_BRAND_SLOTS_PER_TEXT = max(1, int(engine._CONFIG.get("VINTED_BRAND_SLOTS_PER_TEXT", 1)))
 # Text reads per brand-page read. 12-08 audit: BOTH are stored copies that
 # change once per ~120 s (since ~11-21), each on its own clock, so either can
@@ -3065,8 +3069,9 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
     if background:
         text_feeds = [f for gift in background for f in text_feeds + [dict(gift, slots=0)]]
     texts = [
-        ("text", {"id": f"feed-text-{feed['query']}", "query": feed["query"],
-                  "max_price": feed.get("max_price")})
+        ("text", {"id": feed.get("id") or f"feed-text-{feed['query']}", "query": feed["query"],
+                  "max_price": feed.get("max_price"),
+                  **({"gap": feed["gap"]} if feed.get("gap") else {})})
         for feed in text_feeds
     ]
     if not brand_ids:
@@ -5087,6 +5092,10 @@ class VintedFastLane:
                 if not (gifts_paused and f.get("background")
                         and f.get("category", "fragrance") == "fragrance")
             ]
+            # Gap feeds only share the background slot that already exists, so a
+            # list with no background feed gets none (house feeds keep their pace).
+            if any(f.get("background") for f in feeds):
+                feeds += closet_gaps.feeds(VINTED_CLOSET_GAPS)
             schedule = build_feed_schedule(text_feeds=feeds)
             self._fallback_schedule = build_feed_schedule(
                 text_feeds=feeds, brand_slots=VINTED_BRAND_SLOTS_PER_TEXT
@@ -5101,6 +5110,7 @@ class VintedFastLane:
             ),
         )
         self.state_path = Path(state_path)
+        self._gap_pings = Counter()
         self.seen_db_path = Path(seen_db_path)
         self.log_path = Path(log_path)
         self.main_seen_db_path = main_seen_db_path
@@ -7300,6 +7310,8 @@ class VintedFastLane:
                 "attribute_ids[catalog]": catalogs[0] if len(catalogs) == 1 else ",".join(map(str, catalogs)),
                 "per_page": 96,
             })
+        if search.get("gap"):
+            params["per_page"] = 96  # read once in many minutes, so take a bigger page
         if search.get("max_price") is None and self._fresh_reads:
             search = {**search, "max_price": VINTED_NO_CAP_PRICE}
         if search.get("max_price") is not None:
@@ -7718,6 +7730,39 @@ class VintedFastLane:
                 if raw not in new_ids:
                     cuts.append(item)
         return cuts
+
+    def _closet_gap_alerts(self, conn, main_conn, items, name):
+        """Quiet ping for a gap feed row where size, color, brand and price all fit."""
+        spec = VINTED_CLOSET_GAPS[name]
+        for item in items:
+            listing = marketplaces._vinted_item_to_listing(item)
+            if not listing or self._gap_pings[name] >= VINTED_CLOSET_GAP_PINGS_PER_RUN:
+                continue
+            item_id = listing["itemId"]
+            key = f"gap:{item_id}"  # own key: the house rules still judge the item themselves
+            if item_id in self._alerted_item_ids or _already_seen(conn, main_conn, key):
+                continue
+            price = float((listing.get("price") or {}).get("value") or 0)
+            shipping = engine.get_shipping_cost(listing)
+            if closet_gaps.reason(
+                name, spec, title=listing.get("title"), brand=(item.get("item_box") or {}).get("first_line"),
+                size=listing.get("size"), condition=listing.get("condition"), price=price, shipping=shipping,
+            ):
+                continue
+            self._gap_pings[name] += 1
+            engine.mark_seen(conn, key, key, price + shipping)
+            total = price + shipping
+            logger.info("vinted-fast closet gap: %s $%.2f %s", name, price, _item_hash(item_id))
+            _in_background(
+                self._ntfy,
+                f"Gap: {spec['name']} ${total:.0f}",
+                f"{listing.get('title')}\nSize {listing.get('size') or 'in title'} | "
+                f"{listing.get('condition')} | ${price:g} + ${shipping:.2f} ship and fee\n"
+                f"Target ${spec['target']}, walk away ${float(spec['max']):g}. "
+                "Row check only: photos, seller and color shade not checked.",
+                "2", "shopping", listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
+                item_id=item_id, silent_mirror=True,
+            )
 
     def _note_sellers(self, items):
         """Newest member id and distinct sellers seen, for _account_age_days."""
@@ -8304,7 +8349,13 @@ class VintedFastLane:
                 new_items, next_water = items_newer_than_high_water(
                     items, high_water
                 )
-                if not self.dry_run:
+                if search.get("gap"):
+                    # Its own path: it never touches the house rules' seen rows,
+                    # price memory or FAST pings.
+                    if not self.dry_run:
+                        self._closet_gap_alerts(lane_conn, main_conn, new_items, search["gap"])
+                    new_items = []
+                elif not self.dry_run:
                     new_items += self._price_cuts(
                         lane_conn, items, new_items,
                         backlog=not high_water and search.get("id") in VINTED_SHELF_FEED_IDS)
@@ -8312,7 +8363,7 @@ class VintedFastLane:
                 if new_items:
                     self.stats["new_items"] += len(new_items)
                     totals["new_items"] += len(new_items)
-                if not self.dry_run:
+                if not self.dry_run and not search.get("gap"):
                     self._instant_prepass(
                         lane_conn, main_conn, new_items, kind, search
                     )
