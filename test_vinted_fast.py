@@ -598,7 +598,7 @@ def test_new_vinted_searches_load_with_required_scope_sizes_and_negatives():
     # Owner (11-03): tops M-XL.
     assert searches["vinted-peter-millar-crown-crafted"]["size"] == ["M", "L", "XL"]
     assert searches["vinted-peter-millar-polo"]["size"] == ["M", "L"]
-    assert len(fast.enabled_vinted_searches()) == 95  # owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+    assert len(fast.enabled_vinted_searches()) == 101  # 12-25: +6 watch searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
     # Audit 11-23: Brooks Brothers suit resale is capped at $90 under a $150 floor.
     assert searches["vinted-brooks-brothers"]["enabled"] is False
 
@@ -742,6 +742,8 @@ def test_vinted_menswear_caps_are_negotiation_adjusted_list_price_caps():
         "vinted-tissot-automatic": 200,
         "vinted-orient-mako": 110,
         "vinted-orient-kamasu": 150,
+        "vinted-citizen": 90, "vinted-bulova": 90, "vinted-movado": 90, "vinted-wittnauer": 90,
+        "vinted-swiss-army": 90, "vinted-seiko-other": 90,
         "vinted-hamilton-intra-matic": 250,
         # Owner, 10-28: super-luxury knitwear, polos and US 12-13 shoes.
         "vinted-zegna-cashmere-sweater": 235,  # audit 11-20
@@ -2872,7 +2874,8 @@ def _watch_search(search_id="vinted-seiko-presage"):
     [
         ("Seiko Presage SRPB43 automatic", "vinted-seiko-presage"),
         ("Tissot PRX Powermatic 80 40mm", "vinted-tissot-prx"),
-        ("Seiko watch stainless", None),  # no line named: never a catch-all
+        ("Seiko watch stainless", "vinted-seiko-other"),  # 12-25: no line named, so the last-resort search
+        ("Tissot watch stainless", None),  # no line named: never a catch-all
     ],
 )
 def test_watch_text_feed_routes_only_named_lines(tmp_path, title, routed):
@@ -3945,8 +3948,9 @@ def test_one_size_cap_fits_a_letter_sized_search():
 def test_watch_steal_needs_half_the_real_used_value():
     r = fast._watch_steal_reason
     assert "can't be a steal" in r("vinted-seiko-automatic", 89.78)  # the 11-16 7009 Seiko
-    assert r("vinted-seiko-automatic", 70) is None
-    assert r("vinted-hamilton-khaki", 250) is None
+    # 12-25: sold prices. A plain old Seiko 5 sells for ~$73, a Khaki of unknown movement ~$265.
+    assert r("vinted-seiko-automatic", 70) and r("vinted-seiko-automatic", 36) is None
+    assert r("vinted-hamilton-khaki", 212) and r("vinted-hamilton-khaki", 212, "Hamilton Khaki Mechanical") is None
     assert r("vinted-unknown", 999) is None
 
 

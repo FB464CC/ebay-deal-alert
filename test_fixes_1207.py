@@ -50,10 +50,14 @@ def test_one_brand_search_covers_every_house_every_three_reads(tmp_path):
     backup = {f"feed-text-{q}" for q in ("barbour", "allen edmonds", "alden", "common projects", "tissot",
                                                 "breville")}  # 12-23: temporary gift watch, same shared slot
     # 12-22: the sweater and coat shelves (price cuts on old listings) share one slot.
+    # 12-25: Tissot (in the 3 s search too) splits its turn with the watch makers.
+    watches = {"feed-text-tissot"} | {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if f.get("shares")}
+    backup -= watches
     shelves = {"feed-shelf", "feed-coat-shelf"} | {f["id"] for f in fast.VINTED_TOPS_SHELF_FEEDS}
-    assert max(gap for feed, gap in gaps.items() if feed not in backup | shelves) <= 100
+    assert max(gap for feed, gap in gaps.items() if feed not in backup | shelves | watches) <= 100
     assert max(gaps[feed] for feed in ("feed-shelf", "feed-coat-shelf")) <= 300
     assert max(gaps[feed] for feed in backup if feed in gaps) <= 600 and gaps["feed-text-overcoat"] <= 20 and "feed-shelf" in gaps
+    assert max(gaps[feed] for feed in watches) <= 75 * 60 and gaps["feed-text-citizen watch"] <= 25 * 60
     assert {f"feed-text-{f['query']}" for f in fast.VINTED_TEXT_FEEDS if not f.get("background")} <= set(gaps)
 
 

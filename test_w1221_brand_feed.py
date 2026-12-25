@@ -53,7 +53,9 @@ def test_other_pieces_by_those_brands_cost_nothing(lane, tag, title):
 
 def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest():
     lane_feeds = [f for f in fast.VINTED_TEXT_FEEDS
-                  if not (f.get("background") and f.get("category", "fragrance") == "fragrance")]
+                  if not (f.get("background") and f.get("category", "fragrance") == "fragrance")
+                  # 12-25: the watch makers only split Tissot's turn (test_watch_lane.py).
+                  and not f.get("shares")]
     schedule = fast.build_feed_schedule(text_feeds=lane_feeds)
     texts = [f["query"] for kind, f in schedule if kind == "text"]
     turns = {q: texts.count(q) for q in texts}

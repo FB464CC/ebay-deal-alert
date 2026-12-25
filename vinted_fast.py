@@ -10,6 +10,7 @@ import base64
 import faulthandler
 import hashlib
 import html
+import itertools
 import json
 import logging
 import math
@@ -528,7 +529,7 @@ _VINTED_POKER_MERCH = re.compile(
 _VINTED_WATCH_DESC_EXCLUDED = (
     r"homages?|modded|aftermarket\s+(?:dial|hands|bezel|insert|crystal|case|movement|crown|parts?)"
     r"|redial(?:ed)?|refinished\s+dial|nh3[4-9]|franken"
-    r"|for\s+parts|not\s+working|gold[\s-]?tone|two[\s-]?tone|gold[\s-]?plated"
+    r"|for\s+parts|not\s+working|gold[\s-]?tone|(?:two|2)[\s-]?toned?|gold[\s-]?plated"
     r"|gold[\s-]?filled"
 )
 _VINTED_WATCH_TITLE_EXCLUDED = re.compile(
@@ -544,7 +545,7 @@ _VINTED_WATCH_DESC_EXCLUDED = re.compile(
     rf"\b(?:{_VINTED_WATCH_DESC_EXCLUDED})\b", re.IGNORECASE
 )
 _VINTED_WATCH_GOLD_SUMMARY = re.compile(
-    r"\b(?:gold[\s-]?tone|two[\s-]?tone|gold[\s-]?plated|gold[\s-]?filled"
+    r"\b(?:gold[\s-]?tone|(?:two|2)[\s-]?toned?|gold[\s-]?plated|gold[\s-]?filled"
     r"|(?:yellow|rose)\s+gold|gold\s+(?:case|bracelet)|diamonds?)\b",
     re.IGNORECASE,
 )
@@ -573,26 +574,69 @@ _VINTED_OFF_PLATFORM = re.compile(
 VINTED_STRICT_SELLER_CATEGORIES = frozenset({"fragrance", "watches", "neckwear"})
 # Owner 11-16: "tighten watch alerts to steals only". The AI valued a ~$90
 # vintage 7009 Seiko at $250, so each search's value is capped at what that
-# family really resells for used (estimated, Nov 2026), and a steal is paying
-# half of that or less, all-in.
+# family really resells for used, and a steal is paying half of that or less, all-in.
+# 12-25: eBay sold prices. One number per search called a $90 quartz PRX (sells for
+# ~$209) a steal against the Powermatic's $450. This is the price when the title does
+# not say which version it is, so the cheaper one; the title words below raise it.
 VINTED_WATCH_VALUE_CAPS = {
-    "vinted-seiko-automatic": 150, "vinted-seiko-5-sports": 200,
-    "vinted-seiko-presage": 350, "vinted-seiko-cocktail-time": 300,
+    "vinted-seiko-automatic": 73, "vinted-seiko-5-sports": 100,
+    "vinted-seiko-presage": 300, "vinted-seiko-cocktail-time": 300,
     "vinted-king-seiko": 1200, "vinted-seiko-alpinist": 600,
     "vinted-seiko-diver": 450, "vinted-seiko-skx": 400, "vinted-seiko-turtle": 400,
-    "vinted-tissot-prx": 450, "vinted-tissot-visodate": 450,
-    "vinted-tissot-le-locle": 350, "vinted-tissot-gentleman": 500,
-    "vinted-tissot-seastar": 500, "vinted-tissot-powermatic": 500,
-    "vinted-tissot-automatic": 450, "vinted-hamilton-khaki": 500,
-    "vinted-hamilton-jazzmaster": 550, "vinted-hamilton-intra-matic": 700,
-    "vinted-orient-bambino": 130, "vinted-orient-star": 350,
-    "vinted-orient-mako": 150, "vinted-orient-kamasu": 220, "vinted-longines": 1500,
+    "vinted-tissot-prx": 209, "vinted-tissot-visodate": 195,
+    "vinted-tissot-le-locle": 300, "vinted-tissot-gentleman": 200,
+    "vinted-tissot-seastar": 138, "vinted-tissot-powermatic": 400,
+    "vinted-tissot-automatic": 180, "vinted-hamilton-khaki": 265,
+    "vinted-hamilton-jazzmaster": 290, "vinted-hamilton-intra-matic": 700,
+    "vinted-orient-bambino": 190, "vinted-orient-star": 230,
+    "vinted-orient-mako": 150, "vinted-orient-kamasu": 220, "vinted-longines": 270,
+    "vinted-citizen": 65, "vinted-bulova": 80, "vinted-movado": 80, "vinted-wittnauer": 100,
+    "vinted-swiss-army": 63, "vinted-seiko-other": 65,
 }
+# First matching word wins.
+_WATCH_TITLE_VALUES = {
+    search_id: [(re.compile(rf"\b(?:{words})", re.IGNORECASE), value) for words, value in rows]
+    for search_id, rows in {
+        "vinted-tissot-prx": [(r"powermatic|automatic|t137[.\s-]?407", 450)],
+        "vinted-tissot-gentleman": [(r"powermatic|automatic|t127[.\s-]?407", 430)],
+        "vinted-tissot-seastar": [("powermatic", 430), ("chrono", 210)],
+        "vinted-tissot-automatic": [("powermatic", 400)],
+        "vinted-hamilton-khaki": [(r"mechanical|automatic|auto\b|h69|h70", 425)],
+        "vinted-hamilton-jazzmaster": [(r"automatic|auto\b|open[\s-]?heart|skeleton", 425)],
+        "vinted-seiko-automatic": [("7s26|snk|snx", 115)],
+        "vinted-seiko-5-sports": [("srpd|4r36", 196)],
+        "vinted-seiko-diver": [("solar|quartz|kinetic", 200)],
+        "vinted-longines": [("quartz", 300), (r"hydro\s?conquest|spirit|legend\s+diver|master\s+collection", 850)],
+        "vinted-citizen": [("promaster|diver", 175), ("chrono", 130), (r"eco[\s-]?drive|solar", 85)],
+        "vinted-bulova": [(r"lunar\s+pilot", 400), ("precisionist", 225), ("chrono", 125)],
+        "vinted-movado": [("museum", 100)],
+        "vinted-wittnauer": [("quartz", 60)],
+        "vinted-swiss-army": [(r"i\.?n\.?o\.?x\b", 350), ("automatic", 400), ("chrono", 180)],
+        "vinted-seiko-other": [("solar", 80), ("chrono", 135)],
+    }.items()
+}
+# "Tissot PRX quartz, not the automatic" is the quartz.
+_WATCH_AUTOMATIC_WORDS = re.compile(
+    r"\b(?:powermatic|automatic|auto\b|mechanical|open[\s-]?heart|skeleton|t1[23]7[.\s-]?407|h69|h70"
+    r"|7s26|snk|snx|srpd|4r36)",
+    re.IGNORECASE,
+)
 VINTED_WATCH_STEAL_FRACTION = 0.5
 
 
-def _watch_steal_reason(search_id, expected_paid):
-    cap = VINTED_WATCH_VALUE_CAPS.get(search_id)
+def _watch_used_value(search_id, title=""):
+    """What the watch in this title resells for used, or None for an unknown search."""
+    title = str(title or "")
+    if re.search(r"\bquartz\b", title, re.IGNORECASE):
+        title = _WATCH_AUTOMATIC_WORDS.sub(" ", title)
+    for words, value in _WATCH_TITLE_VALUES.get(search_id, ()):
+        if words.search(title):
+            return value
+    return VINTED_WATCH_VALUE_CAPS.get(search_id)
+
+
+def _watch_steal_reason(search_id, expected_paid, title=""):
+    cap = _watch_used_value(search_id, title)
     if cap is None or expected_paid is None or expected_paid <= cap * VINTED_WATCH_STEAL_FRACTION:
         return None
     return (
@@ -621,14 +665,27 @@ _CLOSET_ELECTRONICS = re.compile(
     re.IGNORECASE,
 )
 _WATCH_NOT_A_WATCH_ROW = re.compile(
-    r"symphonette|\bvinyl\b|\blps?\b|\brecords?\b|\bmedallion\b", re.IGNORECASE
+    r"symphonette|\bvinyl\b|\blps?\b|\brecords?\b|\bmedallion\b"
+    r"|\bpocket\s?watch|(?<!o['’])\bclocks?\b|\bstop\s?watch|\bmetronome\b", re.IGNORECASE
+)
+# The Seiko catch-all takes a row only when the title is about a watch: the word, a caliber
+# (7S26, V157, 7009-8049) or a reference (SNK809, SRPB91K1). The feed also has straps and boxes.
+_LOOKS_LIKE_WATCH = re.compile(
+    r"\b(?:wrist)?watch(?:es)?\b|\b\d[a-z]\d{2}\b|\bv\d{3}\b|\b\d{4}[\s-]\d{3}[\da-z]\b"
+    r"|\bs[a-z]{2,3}\d{2,3}(?:[a-z]\d?)?\b",
+    re.IGNORECASE,
 )
 _WATCH_SCAM_TITLE = re.compile(r"\b(?:authentic|genuine|100%)", re.IGNORECASE)
 _CLOSET_WATCH = re.compile(
     r"\bwatch(?:es)?\b|seiko|tissot|hamilton|longines|orient|omega|rolex|tudor|citizen"
-    r"|bulova|breitling|cartier|heuer|invicta",
+    r"|bulova|breitling|cartier|heuer|invicta|movado|wittnauer",
     re.IGNORECASE,
 )
+# 12-25: cheap old Seikos, item price at or under this; 0 = off. In 30 days no scam-shaped
+# Seiko was under $79, and in 67 of 72 scam closets the other watch was one of the ring's makers.
+VINTED_CHEAP_SEIKO_MAX_ITEM = float(engine._CONFIG.get("VINTED_CHEAP_SEIKO_MAX_ITEM", 0))
+_CHEAP_SEIKO_SEARCHES = frozenset({"vinted-seiko-automatic", "vinted-seiko-5-sports", "vinted-seiko-other"})
+_RING_WATCH = re.compile(r"hamilton|tissot|longines", re.IGNORECASE)
 NEW_WATCH_SELLER_NOTE = (
     "NEW SELLER (0 reviews): pay only in the app and check it within 2 days of "
     "delivery; a fake is refunded under buyer protection."
@@ -638,7 +695,17 @@ NEW_WATCH_SELLER_NOTE = (
 VINTED_CHEAP_WATCH_SELLER_REVIEWS = 20
 
 
-def _cheap_watch_reason(stats, listing, floor):
+def _cheap_seiko(search_id, listing):
+    """In the cheap old Seiko lane? The feeds put the brand tag in front of the title."""
+    listing = listing or {}
+    price = float((listing.get("price") or {}).get("value") or 0)
+    return bool(
+        search_id in _CHEAP_SEIKO_SEARCHES and 0 < price <= VINTED_CHEAP_SEIKO_MAX_ITEM
+        and re.search(r"\bseiko\b", str(listing.get("title") or ""), re.IGNORECASE)
+    )
+
+
+def _cheap_watch_reason(stats, listing, floor, cheap_seiko=False):
     """Owner 11-17: under the fake-price floor a watch is no longer rejected
     on price alone - a long-standing seller may be clearing a parent's
     collection - but it needs that track record and no scam-shop copy."""
@@ -651,15 +718,16 @@ def _cheap_watch_reason(stats, listing, floor):
         return f"{lead} with scam-shop copy ('{copy.group(0)}')"
     reviews = stats.get("feedback_count", 0)
     rating = stats.get("feedback_reputation", 0.0)
-    if reviews < VINTED_CHEAP_WATCH_SELLER_REVIEWS or rating < VINTED_MIN_SELLER_RATING:
+    needed = 1 if cheap_seiko else VINTED_CHEAP_WATCH_SELLER_REVIEWS
+    if reviews < needed or rating < VINTED_MIN_SELLER_RATING:
         return (
             f"{lead} and seller not established: {reviews:g} reviews, "
-            f"{rating * 5:.1f} stars (needs {VINTED_CHEAP_WATCH_SELLER_REVIEWS}+ at 4.5+)"
+            f"{rating * 5:.1f} stars (needs {needed}+ at 4.5+)"
         )
     return None
 
 
-def _new_watch_seller_reason(stats, item_id, listing):
+def _new_watch_seller_reason(stats, item_id, listing, cheap_seiko=False):
     # Owner 11-17: no reviews is "def a flag", never a block on its own - the
     # best real watches can come from such sellers. The alert carries the flag.
     title = str(listing.get("title") or "")
@@ -673,9 +741,10 @@ def _new_watch_seller_reason(stats, item_id, listing):
         return "new seller with a bare brand-name title (watch scam-batch pattern)"
     own_id = str(item_id).rsplit(":", 1)[-1]
     brands = stats.get("closet_brands", {})
+    blocks = _RING_WATCH if cheap_seiko else _CLOSET_WATCH
     others = [
         other for closet_id, other in stats.get("closet", ())
-        if closet_id != own_id and _CLOSET_WATCH.search(f"{other} {brands.get(closet_id, '')}")
+        if closet_id != own_id and blocks.search(f"{other} {brands.get(closet_id, '')}")
     ]
     if others:
         return (
@@ -886,7 +955,7 @@ def _real_used_price(result):
     if _lane_kind(result.get("search_id")) == "overcoat":
         sold = _gap_coat_sold((result.get("listing") or {}).get("title"))
         return float(sold[0]) if sold else None
-    return VINTED_WATCH_VALUE_CAPS.get(result.get("search_id"))
+    return _watch_used_value(result.get("search_id"), (result.get("listing") or {}).get("title"))
 
 
 def _max_all_in_reason(result):
@@ -2588,7 +2657,10 @@ def _vinted_watch_bar_reason(result, category):
         return "vinted watch bar: damage assessment not explicitly clear"
     if _VINTED_WATCH_GOLD_SUMMARY.search(str(result.get("vinted_ai_summary") or "")):
         return "vinted watch bar: AI photos show gold/two-tone, owner wants steel"
-    if result.get("vinted_new_seller") and result.get("deal_rating") != "Steal":
+    if result.get("vinted_new_seller") and result.get("deal_rating") != "Steal" and not (
+        result.get("deal_rating") == "Great Deal"
+        and _cheap_seiko(result.get("search_id"), result.get("listing"))
+    ):
         # Scam stock is priced 40-60% under to look believable; a person who
         # doesn't know what they have lists far lower.
         return "vinted watch bar: new seller needs a 70%-off steal (scam prices sit 40-60% off)"
@@ -3093,9 +3165,30 @@ def _weighted_order(texts, text_feeds):
     return [texts[index] for _position, index in sorted(turns)]
 
 
+def _text_slot(feed):
+    return ("text", {"id": feed.get("id") or f"feed-text-{feed['query']}", "query": feed["query"],
+                     "max_price": feed.get("max_price"),
+                     **({"gap": feed["gap"]} if feed.get("gap") else {})})
+
+
+def _share_turns(base, sharing):
+    """12-25: watch makers take turns in one background feed's place ("shares"), so
+    every other read, the clothing above all, stays exactly where it was."""
+    host = next((slot for slot in base if slot[1].get("query") == sharing[0]["shares"]), None)
+    if host is None:
+        return base
+    turns = _weighted_order([host, *map(_text_slot, sharing)], [{}, *sharing])
+    turn = itertools.cycle(turns)
+    return [next(turn) if slot == host else slot for _ in turns for slot in base]
+
+
 def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, brand_slots=None):
     """Brand feed, then a run of text feeds. An explicit brand_slots gives the
     old k-brand-reads-per-text rotation (the fallback after a text 429)."""
+    sharing = [feed for feed in (VINTED_TEXT_FEEDS if text_feeds is None else text_feeds) if feed.get("shares")]
+    if sharing:
+        rest = [feed for feed in (VINTED_TEXT_FEEDS if text_feeds is None else text_feeds) if not feed.get("shares")]
+        return _share_turns(build_feed_schedule(brand_ids, rest, brand_max_price, brand_slots), sharing)
     shelves = [
         ("brands", {"id": feed_id, **feed})
         for feed_id, feed in (("feed-shelf", VINTED_SHELF_FEED), ("feed-coat-shelf", VINTED_COAT_SHELF_FEED))
@@ -3113,12 +3206,7 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
     text_feeds = [feed for feed in text_feeds if not feed.get("background")]
     if background:
         text_feeds = [f for gift in background for f in text_feeds + [dict(gift, slots=0)]]
-    texts = [
-        ("text", {"id": feed.get("id") or f"feed-text-{feed['query']}", "query": feed["query"],
-                  "max_price": feed.get("max_price"),
-                  **({"gap": feed["gap"]} if feed.get("gap") else {})})
-        for feed in text_feeds
-    ]
+    texts = [_text_slot(feed) for feed in text_feeds]
     if not brand_ids:
         return texts
     brand = ("brands", {"id": "feed-brands", "brand_ids": list(brand_ids),
@@ -4891,7 +4979,7 @@ def _merge_ai_result(result, ai_result, category):
             result["estimated_resale_value"] = engine.clamp_watch_resale_estimate(
                 result["estimated_resale_value"], band
             )
-        cap = VINTED_WATCH_VALUE_CAPS.get(result.get("search_id"))
+        cap = _watch_used_value(result.get("search_id"), listing.get("title"))
         if cap is not None:
             result["estimated_resale_value"] = min(result["estimated_resale_value"], cap)
     expected_paid = result.get("vinted_expected_paid")
@@ -5147,12 +5235,13 @@ class VintedFastLane:
             )
         self.schedule = schedule or [("search", search) for search in self.searches]
         # Shortest query first: on a score tie the generic row (and its usually
-        # lower cap) wins; _route prefers the most title-word matches.
+        # lower cap) wins; _route prefers the most title-word matches. A "last_resort"
+        # search comes after all of them and only gets rows none of them takes.
         self._routing_order = sorted(
             self.searches,
-            key=lambda search: len(
+            key=lambda search: (bool(search.get("last_resort")), len(
                 marketplaces.split_query_exclusions(search.get("query", ""))[0].split()
-            ),
+            )),
         )
         self.state_path = Path(state_path)
         self._gap_pings = Counter()
@@ -7046,11 +7135,13 @@ class VintedFastLane:
         strict = brand_feed or any(
             (words := set(_words(marketplaces.split_query_exclusions(s.get("query", ""))[0])))
             and words <= source_words
-            for s in self._routing_order
+            for s in self._routing_order if not s.get("last_resort")
         )
         price = marketplaces._to_float(((item.get("price") or {}).get("amount")))
         best, best_score = None, 0
         for search in self._routing_order:
+            if search.get("last_resort") and (best or not _LOOKS_LIKE_WATCH.search(title)):
+                continue
             positive, excluded = marketplaces.split_query_exclusions(search.get("query", ""))
             query_words = _words(positive)
             if not source_words & set(query_words):
@@ -7243,7 +7334,8 @@ class VintedFastLane:
             reason = _off_profile_reason(listing.get("title")) or _menswear_shape_reason(
                 listing, result.get("vinted_brand_key"), category, wanted_shoes=_wanted_shoes(target, category))
         if category == "watches":
-            reason = _watch_steal_reason(target.get("id"), result.get("vinted_expected_paid"))
+            reason = _watch_steal_reason(
+                target.get("id"), result.get("vinted_expected_paid"), listing.get("title"))
         return reason or (_coat_too_dear(result) and "coat too dear") or _price_table_ceiling_reason(result, category)
 
     def _second_looks(self, conn, items, new_items, search, kind):
@@ -7763,7 +7855,7 @@ class VintedFastLane:
         )
         _set_vinted_negotiation_prices(result)
         if category == "watches":
-            steal_reason = _watch_steal_reason(search.get("id"), result.get("vinted_expected_paid"))
+            steal_reason = _watch_steal_reason(search.get("id"), result.get("vinted_expected_paid"), title)
             if steal_reason:
                 return listing, None, steal_reason
         return listing, result, None
@@ -7857,6 +7949,13 @@ class VintedFastLane:
         total_price = item_price + shipping
         fingerprint = engine.listing_fingerprint(listing)
         if result is None:
+            if str(cheap_reason).startswith("watch can't be a steal"):
+                # 12-25: the title values stop more of the ring's rows on price, before the flood
+                # counter below. They still count there, or its other rows at that price get by.
+                _watch_flood_reason(
+                    conn, search.get("id"), item_price, item_id, _relist_key(item, listing)[1],
+                    listing.get("seller_feedback_count"),
+                )
             result = {
                 "listing": listing,
                 "item_price": item_price,
@@ -8037,11 +8136,13 @@ class VintedFastLane:
                 )
                 seller_reason = None
             if seller_reason and category == "watches" and stats.get("feedback_count") == 0:
-                seller_reason = _new_watch_seller_reason(stats, item_id, listing)
+                seller_reason = _new_watch_seller_reason(
+                    stats, item_id, listing, _cheap_seiko(search.get("id"), listing))
                 result["vinted_new_seller"] = seller_reason is None
             if not seller_reason and category == "watches":
                 seller_reason = _cheap_watch_reason(
-                    stats, listing, engine._sane_ai_price(search.get("min_price"))
+                    stats, listing, engine._sane_ai_price(search.get("min_price")),
+                    _cheap_seiko(search.get("id"), listing),
                 )
             if not seller_reason and category == "fragrance":
                 seller_reason = _perfume_shop_reason(stats, item_id)
