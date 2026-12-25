@@ -4158,13 +4158,13 @@ _TOM_FORD_SMALL = re.compile(
     r"|money\s?clips?|key\s?(?:chains?|rings?|fobs?|holders?)|coin\s+(?:purse|pouch|case)s?)\b", re.IGNORECASE)
 _TOM_FORD_WANTED = re.compile(  # a garment or work bag that only mentions a pocket, a scent or a case
     r"\b(?:brief\s?cases?|messenger|satchel|totes?|(?:work|laptop|duffle|weekend)\s+bags?|suits?|jackets?|blazers?"
-    r"|coats?|shirts?|polos?|tees?|ties?|trousers|pants|jeans|sweaters?|cardigans?|knit\w*)\b", re.IGNORECASE)
+    r"|vestes?|coats?|shirts?|polos?|tees?|ties?|trousers|pants|jeans|sweaters?|cardigans?|knit\w*)\b", re.IGNORECASE)
 # Alert audit 12-24: all six of these pings failed the full check or were the Sport line.
 # "Zegna sport shirt" stays: there the words name the garment. False switches the rule off.
-_ZEGNA_LINE_LABEL = re.compile(r"(?<!not )(?<!not a )\b(?:zegna\s*sports?|z\.?\s?zegna)\b", re.IGNORECASE)
+_ZEGNA_LINE_LABEL = re.compile(r"(?<!not )(?<!not a )(?<!not the )(?<!no )(?<!nor )(?<!than )\b(?:zegna\s*sports?|z\.?\s?zegna)\b", re.IGNORECASE)
 BLOCK_EVENT_TITLES = bool(engine._CONFIG.get("VINTED_BLOCK_EVENT_TITLES", True))
 _BLOCKED_TITLE_WORDS = re.compile(
-    r"\b(?:pga|ryder\s+cup|faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
+    r"\b(?:pga|ryder\s+cup|(?<!not )(?<!no )faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
     r"(?![\s-]+(?:\w+[\s-]+)?(?:collar|trim|lin))"
     r"|zegna\s*sports?(?![\s-]*(?:shirts?|coats?|jackets?|blazers?)\b))\b", re.IGNORECASE)
 
