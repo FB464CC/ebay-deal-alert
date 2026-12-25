@@ -10,8 +10,6 @@ Create these repository secrets in GitHub under `Settings > Secrets and variable
 
 - `EBAY_CLIENT_ID`
 - `EBAY_CLIENT_SECRET`
-- `WARDROBE_OS_URL`
-- `WARDROBE_OS_SECRET`
 - `NTFY_TOPIC`
 
 The workflow requests `contents: write` for compact runtime-state commits and `actions: write` to rotate the dedupe cache using `GITHUB_TOKEN`.
@@ -53,8 +51,6 @@ Set the required environment variables:
 ```bash
 export EBAY_CLIENT_ID="your-ebay-client-id"
 export EBAY_CLIENT_SECRET="your-ebay-client-secret"
-export WARDROBE_OS_URL="your-wardrobe-os-url"
-export WARDROBE_OS_SECRET="your-wardrobe-os-secret"
 export NTFY_TOPIC="your-ntfy-topic"
 ```
 
@@ -63,8 +59,6 @@ On PowerShell:
 ```powershell
 $env:EBAY_CLIENT_ID = "your-ebay-client-id"
 $env:EBAY_CLIENT_SECRET = "your-ebay-client-secret"
-$env:WARDROBE_OS_URL = "your-wardrobe-os-url"
-$env:WARDROBE_OS_SECRET = "your-wardrobe-os-secret"
 $env:NTFY_TOPIC = "your-ntfy-topic"
 ```
 

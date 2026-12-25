@@ -515,6 +515,23 @@ def test_item_hash_is_salted_with_the_private_topic(monkeypatch):
     assert fast._item_hash("vinted:1") == "#" + hashlib.sha1(b"vinted:1").hexdigest()[:8]
 
 
+def test_item_hash_uses_the_bot_token_when_there_is_one(monkeypatch):
+    # The alert channel name is guessable, so public codes must not depend on it.
+    monkeypatch.setattr(engine, "TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "channel-a")
+    first = fast._item_hash("vinted:1")
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "channel-b")
+    assert fast._item_hash("vinted:1") == first == "#" + hashlib.sha1(b"fake-bot-tokenvinted:1").hexdigest()[:8]
+
+
+def test_scraping_library_stays_out_of_the_public_log(caplog):
+    import logging
+    import scrapling.fetchers  # noqa: F401  its import sets up its own logger
+    with caplog.at_level("INFO"):
+        logging.getLogger("scrapling").error("over proxy some.host.example")
+    assert "some.host" not in caplog.text
+
+
 def test_waist_tag_needs_a_summary_that_leads_on_bottoms():
     # R7 probe cases.
     assert "trousers/shorts are off" in _tag_view("32/32", "navy wool trousers")

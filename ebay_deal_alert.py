@@ -806,6 +806,8 @@ logging.basicConfig(
     stream=sys.stdout,
 )
 logger = logging.getLogger(__name__)
+# This log is public. The scraping library prints whole search addresses (map point included) and proxy hosts.
+logging.getLogger("scrapling").disabled = True
 
 GOLF_MODELS_PATH = Path(__file__).resolve().with_name("golf_models.json")
 
@@ -2758,22 +2760,6 @@ def upsert_fingerprint(conn, fingerprint, best_price):
         (fingerprint, best_price, datetime.now(timezone.utc).isoformat()),
     )
     conn.commit()
-
-
-# ---------------------------------------------------------------------------
-# WARDROBE OS GAP CHECK
-# ---------------------------------------------------------------------------
-
-def fetch_gap_report():
-    wardrobe_os_url = os.environ["WARDROBE_OS_URL"]
-    wardrobe_os_secret = os.environ["WARDROBE_OS_SECRET"]
-    resp = requests.get(
-        wardrobe_os_url,
-        params={"action": "gap_report", "secret": wardrobe_os_secret},
-        timeout=10,
-    )
-    resp.raise_for_status()
-    return resp.json()
 
 
 # ---------------------------------------------------------------------------
@@ -13428,12 +13414,7 @@ def run():
                 "eBay OAuth token unavailable; non-eBay lanes completed"
             ) from ebay_token_error
 
-    try:
-        gap_report = fetch_gap_report()
-        logger.info("Fetched Wardrobe OS gap report")
-    except Exception:
-        logger.exception("Failed to fetch Wardrobe OS gap report; proceeding without gap data")
-        gap_report = None
+    gap_report = None  # the old closet script is retired; its answer was never used
 
     alerts_sent = 0
     seller_username_presence_logged = False

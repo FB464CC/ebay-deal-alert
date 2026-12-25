@@ -1358,9 +1358,9 @@ def _wanted_shoes(search, category):
 
 def _item_hash(item_id):
     """Short public stand-in for an item id in the Actions log (owner 12-03, sweep
-    rec #22). Salted with the private ntfy topic: ids are sequential, so a bare
+    rec #22). Salted with the bot token, not the guessable topic: ids are sequential, so a bare
     sha1 reverses by walking recent ids. Unsalted only when no topic is set."""
-    salt = str(getattr(engine, "NTFY_TOPIC", "") or "")
+    salt = str(getattr(engine, "TELEGRAM_BOT_TOKEN", "") or getattr(engine, "NTFY_TOPIC", "") or "")
     return "#" + hashlib.sha1(f"{salt}{item_id or ''}".encode()).hexdigest()[:8]
 
 

@@ -9557,7 +9557,6 @@ class RunIntegration(unittest.TestCase):
         # network call, which is what makes this suite safe to run anywhere.
         self._patch("get_ebay_token", lambda: "fake-oauth-token")
         self._patch("get_ebay_rate_limit_remaining", lambda token: (5000, 5000))
-        self._patch("fetch_gap_report", lambda: None)
         self._patch("fetch_ebay_item_details", lambda token, item_id: None)
         self._patch("fetch_vinted_item_description", lambda url: None)
         self._patch("fetch_offerup_item_description", lambda url: None)
