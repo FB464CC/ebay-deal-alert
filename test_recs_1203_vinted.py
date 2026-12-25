@@ -69,17 +69,17 @@ def test_fair_at_list_gets_no_offer_or_message_ping(tmp_path):
 # --- #2 offers: only under 1.25x the steal line -------------------------------
 
 def test_offer_ping_needs_list_price_under_one_and_a_quarter_steal_lines(tmp_path):
-    # Great Deal at list ($124 of the $260 first look), but the strong look says
-    # $200: mean $230, steal line $92, $124 is 1.35x it.
-    row, send, ntfy = _pipe(tmp_path, "Canali wool jacket", 115, "outerwear", 260, 200)
+    # Great Deal at list ($59 of the $124 first look), but the strong look says
+    # $96: mean $110, steal line $44, $59 is 1.35x it. (Was $115: from $60 on, no such limit, 12-25.)
+    row, send, ntfy = _pipe(tmp_path, "Canali wool jacket", 55, "outerwear", 124, 96)
     send.assert_not_called()
     assert row["deal_rating"] == "Great Deal"
     assert row["verdict"] == "REJECTED" and _pings(ntfy) == []
-    # Both looks at $260: steal line $104, $124 is 1.19x. The offer still pings.
+    # Both looks at $124: steal line $50, $59 is 1.2x. The offer still pings.
     (tmp_path / "near").mkdir()
-    row, _send, ntfy = _pipe(tmp_path / "near", "Canali wool jacket", 115, "outerwear", 260, 260)
+    row, _send, ntfy = _pipe(tmp_path / "near", "Canali wool jacket", 55, "outerwear", 124, 124)
     assert row["verdict"] == "OFFER_ALERTED"
-    assert _pings(ntfy)[0].startswith("Offer $69 Canali")
+    assert _pings(ntfy)[0].startswith("Offer $33 Canali")
 
 
 def test_offer_near_bar_ratio():
@@ -551,8 +551,8 @@ def test_xl_dress_shirt_summary_skips_sweaters_and_overshirts():
 
 
 def test_marginal_at_list_gets_no_offer_ping(tmp_path):
-    # R9: only Steal / Great Deal at list reach the offer path.
-    _listing, result = t._apparel_listing_result("Canali wool jacket", 115, "outerwear", "canali jacket")
+    # R9: under $60 only Steal / Great Deal at list reach the offer path.
+    _listing, result = t._apparel_listing_result("Canali wool jacket", 55, "outerwear", "canali jacket")
     result.update(deal_rating="Marginal", vinted_brand_key="canali")
     lane = t._lane(tmp_path)
     conn = engine.init_db(lane.seen_db_path)

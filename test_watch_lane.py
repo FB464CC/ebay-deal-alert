@@ -167,7 +167,8 @@ def test_every_reader_of_the_value_reads_the_title():
 
 
 def test_a_90_dollar_quartz_prx_is_no_steal_but_the_powermatic_still_is(tmp_path):
-    quartz = _run(tmp_path / "q", "Tissot PRX Quartz", 95, feed=None, brand="Tissot", reviews=40)
+    # 4 reviews: from 5 on it can ping as an offer (test_big_offers.py).
+    quartz = _run(tmp_path / "q", "Tissot PRX Quartz", 95, feed=None, brand="Tissot", reviews=4)
     assert not quartz["sent"] and not quartz["photo"] and "over half the ~$209" in quartz["reason"]
     auto = _run(tmp_path / "a", "Tissot PRX Powermatic 80", 80, feed=None, brand="Tissot", reviews=40)
     assert auto["sent"], auto["reason"]

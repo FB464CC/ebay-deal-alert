@@ -404,8 +404,9 @@ def test_colombo_cloth_overcoat_is_not_vetoed_for_the_store_label(tmp_path):
 
 def test_good_band_top_house_is_logged_not_pinged(tmp_path):
     # Coats left this band 12-21: past $250 they are skipped, under it a top house pings.
-    # Hermes bag row 691 (no offers): ~45% all-in fails the 40% bar, still the band.
-    item = _item("Hermes leather briefcase", 280, "Hermes", item_id="c2")
+    # Hermes bag row 691: ~63% all-in is still the band. $400, was $280: since 12-25 a $168
+    # offer on that one clears every bar and pings; $240 on this one does not.
+    item = _item("Hermes leather briefcase", 400, "Hermes", item_id="c2")
     send, photo, row = _run(tmp_path / "b", item, BRIEFCASE, ai_resale=691)
     send.assert_not_called()
     assert row["verdict"] == "REJECTED" and row["lane_good_band"] is True, row["reason"]
