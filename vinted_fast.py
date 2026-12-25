@@ -69,6 +69,7 @@ VINTED_COAT_SHELF_FEED = engine._CONFIG.get("VINTED_COAT_SHELF_FEED")
 # 12-24: shirts, polos and suits had no shelf: a Zegna shirt judged at $18 on 12-15 was cut
 # to $8 and never looked at again. One more shelf read a cycle, these in turn.
 VINTED_TOPS_SHELF_FEEDS = list(engine._CONFIG.get("VINTED_TOPS_SHELF_FEEDS", []))
+TOPS_AT = 24  # place in the cycle where no house feed waits more than 1 s longer
 VINTED_ROW_PRICES_MAX = 40000
 VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # Owner 12-15: overcoat/topcoat and leather work-bag lanes. Fast-lane only, so
@@ -3083,9 +3084,9 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
             turns.append(texts[start + cycle - 1])
             # One shelf read a cycle, sweaters and coats in turn (every 3-5 min each), so
             # the house feeds keep their pace. A price cut there is on an old listing.
+            if tops:  # mid-cycle, away from the other shelf: no house feed waits longer
+                turns.insert(TOPS_AT, tops[start // cycle % len(tops)])
             order += turns + shelves[start // cycle % 2:][:1]
-            if tops:
-                order.append(tops[start // cycle % len(tops)])
     else:
         order = _weighted_order(texts, text_feeds) + shelves + tops
     schedule = []
@@ -7267,10 +7268,11 @@ class VintedFastLane:
             "page": 1,
         }
         if search.get("brand_ids"):
+            catalogs = _catalog_ids(search)
             del params["search_text"]
             params.update({
                 "attribute_ids[brand]": ",".join(map(str, search["brand_ids"])),
-                "attribute_ids[catalog]": ",".join(map(str, _catalog_ids(search))),
+                "attribute_ids[catalog]": catalogs[0] if len(catalogs) == 1 else ",".join(map(str, catalogs)),
                 "per_page": 96,
             })
         if search.get("max_price") is None and self._fresh_reads:

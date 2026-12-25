@@ -67,4 +67,6 @@ def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest()
     assert len(texts) == 63 * cycles  # the same turns a cycle as before
     # 12-22: the sweater and coat shelves take turns in the one shelf slot.
     shelves = [f["id"] for kind, f in schedule if kind == "brands" and f["id"] != "feed-brands"]
-    assert len(shelves) == cycles and set(shelves) == {"feed-shelf", "feed-coat-shelf"}
+    tops = {f["id"] for f in fast.VINTED_TOPS_SHELF_FEEDS}  # 12-24: shirts, polos, suits: one more a cycle
+    assert len([s for s in shelves if s in tops]) == cycles and tops <= set(shelves)
+    assert len(shelves) == 2 * cycles and set(shelves) - tops == {"feed-shelf", "feed-coat-shelf"}
