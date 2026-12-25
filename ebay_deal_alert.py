@@ -4230,10 +4230,12 @@ CAR_ELECTRONICS_REJECT_SIGNALS = re.compile(
     r"(?<!\bnot )(?<!\bnever )\bbroken\b|\buntested\b|"
     r"\b(?:mount|bracket|holder|cord|cable|charger|adapter|case|pouch|box|manual)s?\s+only\b|"
     r"\bonly\s+(?:the\s+)?(?:mount|bracket|cord|cable|charger|case|box)\b|"
+    # 12-24: "not registered to any account" and "account removed" are good news.
+    r"(?<!\bnot )(?<!\bnever )(?<!n't )(?<!\bno longer )"
     r"\b(?:bound|registered|linked|locked|tied)\s+to\s+(?:an?\s+|my\s+|the\s+|his\s+|her\s+|"
-    r"previous\s+|another\s+|someone'?s?\s+)?(?:\w+\s+)?account\b|"
+    r"previous\s+|another\s+|someone'?s?\s+)?(?:[\w']+\s+)?account\b|"
     r"\bneeds?\s+(?:the\s+|to\s+have\s+)?(?:\w+\s+)?account\s+remov|"
-    r"\baccount\s+(?:needs\s+to\s+be\s+|must\s+be\s+)?remov",
+    r"\baccount\s+(?:(?:needs\s+to\s+be|must\s+be)\s+remov|removal)",
     re.IGNORECASE,
 )
 # Title-only: "Mount for Uniden R3" / "Power Cord for Escort" are accessories.
@@ -6028,7 +6030,13 @@ def _text_safety_hard_fails(haystack, category=None, title=None, mens_category=F
 
 
 # 12-22: "express shipping" or "a small gap" in a description is not the store.
-_LOGO_STYLE_TALK = re.compile(r"\b(?:quiet|stealth)\s+wealth\b|\bresort\s+wear\b|\bclub\s+collar\b")
+_STYLE_WORD = r"(?:preppy|prep|old\s+money|luxury|luxe|classic|coastal|casual)"
+_LOGO_STYLE_TALK = re.compile(
+    r"\b(?:quiet|stealth)\s+wealth\b|\bresort\s+wear\b|\bclub\s+collar\b"
+    # 12-24: "Preppy Old Money Country Club", "Golf Country Club Preppy", "Golf Resort Preppy".
+    # A name in front ("Ridgewood Country Club Preppy") is still a club.
+    rf"|\b{_STYLE_WORD}\s+country\s+club\b(?!\s+(?:of|logo|crest|embroider\w*)\b)"
+    rf"|\b(?:golf|vest|polo|shirt|jacket|zip|cotton)\s+(?:country\s+club|golf\s+resort)(?=\s+{_STYLE_WORD}\b)")
 _PASS_PLAIN_WORDS = frozenset({"gap", "express", "arrow", "sonoma"})
 
 

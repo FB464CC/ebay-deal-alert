@@ -1453,6 +1453,11 @@ def _belt_off_size(size, title):
     return not 32 <= length <= 40
 
 
+def _size_box_number(size):
+    """The size box names a men's number. The "10" in a women's "M / US 8-10" is not one."""
+    return bool(re.search(r"\d{2}", size)) and not _WOMENS_FORMAT_SIZE.match(size)
+
+
 def _off_size_reason(listing, category):
     size = str(listing.get("size") or "")
     title = str(listing.get("title") or "")
@@ -1515,7 +1520,7 @@ def _hickey_suit_reason(listing):
     if not _VINTED_SUIT.search(title) or not re.search(r"loro\s*piana", title, re.IGNORECASE):
         return "Hickey Freeman: only full suits in Loro Piana cloth"
     # The size field wins; a title only counts when the field names no suit size.
-    if not _SUIT_42.search(size if re.search(r"\d{2}", size) else title):
+    if not _SUIT_42.search(size if _size_box_number(size) else title):
         return "Hickey Freeman suit is not a 42R/42L"
     return None
 
@@ -3814,7 +3819,7 @@ def _lane_reason(listing, search):
         # Owner: 42, 42R/L, EU 52, 52R/L/long. A letter size needs 42/52 in the
         # title; the size field wins when it names a number (Hickey rule).
         if _LANE_SIZE_BAD.search(f"{size} {title}") or not (
-            _lane_size_ok(size if re.search(r"\d{2}", size) else title) or _letter_l_coat(listing)
+            _lane_size_ok(size if _size_box_number(size) else title) or _letter_l_coat(listing)
         ):
             return f"overcoat lane: size {size or '?'} is not 42R/42L/EU 52 (owner 12-15)"
     brand = _lane_brand(title)
@@ -6688,6 +6693,16 @@ class VintedFastLane:
                 where,
             )
         result["vinted_size_box"] = str(listing.get("size") or "")  # 12-22: size skips couldn't be replayed
+        # 12-24: only the next run (up to 6 h later) knew this skip, so a cut under
+        # 15% or a seller edit in the same run was never looked at.
+        ai_checked = bool(  # as append_alert_log() reads it
+            result.get("ai_checked") or result.get("watch_ai_checked") or result.get("price_confidence")
+            or "ai photo check" in str(result.get("reason") or "").lower())
+        if not delivered and not public and self._may_change({**result, "ai_checked": ai_checked}):
+            self._skipped[raw] = {
+                "timestamp": datetime.now(timezone.utc).isoformat(), "title": listing.get("title"),
+                "item_price": result.get("item_price"), "verdict": "REJECTED",
+                "reason": result.get("reason"), "vinted_size_box": result["vinted_size_box"]}
         # Owner 11-09: audit the AI's retail/resale numbers against real comps.
         values = {
             key: result.get(key)
@@ -7102,13 +7117,17 @@ class VintedFastLane:
                 self._instant_pinged.discard(f"vinted:{raw}")
             if record.get("delivered") or record.get("vinted_instant_alerted"):
                 continue  # already on his phone
-            if record.get("verdict") in _NO_VERDICT:
+            if record.get("verdict") in _NO_VERDICT or self._may_change(record):
                 self._skipped[raw] = record
-            elif (record.get("verdict") == "REJECTED"
-                    # Judged before the page's Material box was read (12-22).
-                    and (not record.get("ai_checked") or reason.startswith("gap coat: no wool"))
-                    and not _SKIP_STANDS.search(reason)):
-                self._skipped[raw] = record
+
+    @staticmethod
+    def _may_change(record):
+        """A skip that a cheaper price or a seller edit can undo."""
+        reason = str(record.get("reason") or "")
+        return (record.get("verdict") == "REJECTED"
+                # Judged before the page's Material box was read (12-22).
+                and (not record.get("ai_checked") or reason.startswith("gap coat: no wool"))
+                and not _SKIP_STANDS.search(reason))
 
     def _note_rules(self, state):
         """12-22: a $60 Canali coat skipped by a bad size rule was never looked at
@@ -7796,7 +7815,8 @@ class VintedFastLane:
                     "relist of a listing already judged this run (same seller)",
                 )
                 return
-            if strict and now - first_seen <= 900:
+            same_seller = bool(seller_key) and seller_key == earlier[1]
+            if strict and not same_seller and now - first_seen <= 900:
                 self._finish(
                     conn, result, item_id, fingerprint, total_price,
                     "identical title and price to another listing this run "
