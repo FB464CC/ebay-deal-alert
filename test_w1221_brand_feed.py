@@ -21,7 +21,7 @@ def _row(tag, title, price=60, size="12 · Very good"):
 def test_one_search_covers_every_brand():
     feeds = {f["id"]: f for kind, f in fast.build_feed_schedule() if kind == "brands"}
     ids = feeds["feed-brands"]["brand_ids"]
-    assert len(ids) == len(set(ids)) == 22
+    assert len(ids) == len(set(ids)) == 27
     assert NEW_TAGS <= fast.VINTED_BRAND_FEED_TAGS  # or the bot calls the filter broken
     assert len(feeds["feed-shelf"]["brand_ids"]) == 7  # sweaters only, unchanged
 
@@ -53,9 +53,7 @@ def test_other_pieces_by_those_brands_cost_nothing(lane, tag, title):
 
 def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest():
     lane_feeds = [f for f in fast.VINTED_TEXT_FEEDS
-                  if not (f.get("background") and f.get("category", "fragrance") == "fragrance")
-                  # 12-25: the watch makers only split Tissot's turn (test_watch_lane.py).
-                  and not f.get("shares")]
+                  if not (f.get("background") and f.get("category", "fragrance") == "fragrance")]
     schedule = fast.build_feed_schedule(text_feeds=lane_feeds)
     texts = [f["query"] for kind, f in schedule if kind == "text"]
     turns = {q: texts.count(q) for q in texts}

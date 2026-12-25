@@ -1,8 +1,7 @@
-"""12-25: watch values read the title, five new makers, and the cheap old Seiko lane (off by default).
+"""12-25: watch values read the title, and five new makers on the 3-second brand search.
 Titles are real Vinted ones from Nov 23 to Dec 25."""
 import json
 import os
-from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -177,7 +176,7 @@ def test_a_90_dollar_quartz_prx_is_no_steal_but_the_powermatic_still_is(tmp_path
 # --- Part 2: new makers ----------------------------------------------------
 
 def test_an_honest_30_dollar_eco_drive_alerts(tmp_path):
-    out = _run(tmp_path, CITIZEN, 30, feed="citizen watch", brand="Citizen")
+    out = _run(tmp_path, CITIZEN, 30, feed=None, brand="Citizen")
     assert out["search"] == "vinted-citizen" and out["photo"] and out["sent"], out["reason"]
     assert out["result"]["estimated_resale_value"] == 85  # the sold price, not the AI's $900
     assert out["row"]["vinted_expected_paid"] < 42.5
@@ -200,14 +199,14 @@ def test_an_honest_30_dollar_eco_drive_alerts(tmp_path):
     (dict(title="Citizen Eco-Drive gold watch"), "gold-tone"),
     (dict(title="Citizen Eco-Drive Seiko mod watch"), None),
     (dict(title="Citizen Eco-Drive women's watch"), None),
-    (dict(title="Citizen Eco-Drive watch strap"), None),
-    (dict(title="Citizen Eco-Drive watch box"), None),
-    (dict(title="Citizen alarm clock"), "not a watch"),
+    (dict(title="Citizen Eco-Drive watch strap"), "watch strap"),
+    (dict(title="Citizen Eco-Drive watch box"), "packaging"),
+    (dict(title="Citizen alarm clock"), None),
     (dict(title="Citizen pocket watch"), "not a watch"),
 ])
 def test_the_same_watch_is_blocked_by_every_standing_check(tmp_path, kw, why):
     kw = {"title": CITIZEN, "price": 30, **kw}
-    out = _run(tmp_path, kw.pop("title"), kw.pop("price"), feed="citizen watch", brand="Citizen", **kw)
+    out = _run(tmp_path, kw.pop("title"), kw.pop("price"), feed=None, brand="Citizen", **kw)
     if why is None:
         assert out is None  # no search takes it
     else:
@@ -215,12 +214,12 @@ def test_the_same_watch_is_blocked_by_every_standing_check(tmp_path, kw, why):
 
 
 @pytest.mark.parametrize(("feed", "brand", "title", "price", "search"), [
-    ("bulova watch", "Bulova", "Bulova men's rectangular tank quartz watch silver grid dial stainless steel", 30,
+    (None, "Bulova", "Bulova men's rectangular tank quartz watch silver grid dial stainless steel", 30,
      "vinted-bulova"),
-    ("movado watch", "Movado", "Movado Museum Swiss made stainless steel watch black dial sapphire crystal", 40,
+    (None, "Movado", "Movado Museum Swiss made stainless steel watch black dial sapphire crystal", 40,
      "vinted-movado"),
-    ("wittnauer watch", "Wittnauer", "Wittnauer automatic mens watch", 40, "vinted-wittnauer"),
-    ("victorinox watch", "Victorinox", "Swiss army mens watch", 25, "vinted-swiss-army"),
+    (None, "Wittnauer", "Wittnauer automatic mens watch", 40, "vinted-wittnauer"),
+    (None, "Victorinox", "Swiss army mens watch", 25, "vinted-swiss-army"),
     (None, "Seiko", "Men’s Seiko watch", 15, "vinted-seiko-other"),
     ("seiko", "Seiko", "Seiko Men’s linen dial watch", 25, "vinted-seiko-other"),
 ])
@@ -232,19 +231,102 @@ def test_each_new_maker_alerts_and_a_dear_one_does_not(tmp_path, feed, brand, ti
 
 
 @pytest.mark.parametrize(("feed", "brand", "title"), [
-    ("movado watch", "Movado", "ESQ by Movado watch"),
-    ("movado watch", "Movado", "Movado Bold watch"),
-    ("bulova watch", "Bulova", "Vintage 1978 Bulova Caravelle Set-O-Matic Day-Date Automatic Watch"),
-    ("victorinox watch", "Victorinox", "Victorinox Swiss Army knife with watch"),
-    ("citizen watch", "Citizens of Humanity", "Citizens of Humanity jeans watch pocket"),
+    (None, "Movado", "ESQ by Movado watch"),
+    (None, "Movado", "Movado Bold watch"),
+    (None, "Bulova", "Vintage 1978 Bulova Caravelle Set-O-Matic Day-Date Automatic Watch"),
+    (None, "Victorinox", "Victorinox Swiss Army knife with watch"),
+    (None, "Citizens of Humanity", "Citizens of Humanity jeans watch pocket"),
     (None, "Seiko", "Vintage 80s Seiko H448 Replacement LCD Screen Watch Part - NOS"),
     (None, "Seiko", "Seiko Lot of watches"),
     (None, "Seiko", "Seiko leather strap 20mm"),
+    # The brand search returns all a maker sells: dropped here, before any page request.
+    (None, "Victorinox", "Swiss Army backpack"),
+    (None, "Victorinox", "Victorinox Swiss Army Classic SD red"),
+    (None, "Victorinox", "Victorinox Swiss Army knife with watch"),
+    (None, "Victorinox", "Mens button down shirt large"),
+    (None, "Victorinox", "Swiss Army watch logo tee"),
+    (None, "Citizen", "Citizen wool overcoat 42R"),
+    (None, "Citizen", "Citizen watch promo hat"),
+    (None, "Movado", "Movado sunglasses"),
+    (None, "Bulova", "Bulova accutron tshirt"),
+    (None, "Wittnauer", "Wittnauer sterling cufflinks"),
     (None, "Seiko", "Seiko"),
     (None, "Seiko", "Seiko melody in motion"),
 ])
 def test_what_no_new_search_takes(tmp_path, feed, brand, title):
     assert _lane(tmp_path)._route(_item(title, 30, brand), feed) is None
+
+
+def test_the_new_makers_are_on_the_3_second_brand_search():
+    assert {98254, 330036, 193996, 1371636, 189804} <= set(fast.VINTED_BRAND_FEED_IDS)
+    assert not any(f["query"].split()[0] in ("citizen", "bulova", "movado", "wittnauer", "victorinox")
+                   for f in fast.VINTED_TEXT_FEEDS)
+
+
+@pytest.mark.parametrize("brand", ["Citizen", "Bulova", "Movado", "Wittnauer", "Victorinox"])
+def test_a_page_of_a_new_maker_is_not_taken_for_a_broken_brand_filter(tmp_path, brand):
+    lane = _lane(tmp_path)
+    page = lambda tag: {"items": [_item("mens watch", 30, tag, str(n)) for n in range(4)]}
+    with mock.patch.object(lane, "_catalog_request", return_value=(200, page(brand)["items"])):
+        assert len(lane._brand_catalog_request({"id": "feed-brands", "brand_ids": [98254]})[1]) == 4
+        assert lane._fresh_reads
+    with mock.patch.object(lane, "_catalog_request", return_value=(200, page("Fossil")["items"])):
+        assert lane._brand_catalog_request({"id": "feed-brands", "brand_ids": [98254]}) == (200, None)
+
+
+@pytest.mark.parametrize(("brand", "search"), [
+    ("Citizen", "vinted-citizen"), ("Bulova", "vinted-bulova"), ("Movado", "vinted-movado"),
+    ("Wittnauer", "vinted-wittnauer"), ("Victorinox", "vinted-swiss-army")])
+def test_a_title_without_the_maker_routes_on_its_tag(tmp_path, brand, search):
+    out = _run(tmp_path, "mens watch", 20, feed=None, brand=brand)
+    assert out["search"] == search and out["sent"], out["reason"]
+
+
+# Real titles seen Dec 25.
+@pytest.mark.parametrize(("brand", "title"), [
+    ("Citizen", "Citizen Eco-Drive Axiom Mens Watch AU1065-07E All Black 40mm w Box + Tag"),
+    ("Victorinox", "victorinox swiss army watch black dial brown leather strap date"),
+    ("Movado", "Movado watch black leather band, box and papers included"),
+    ("Seiko", "Seiko quartz watch stainless steel band"),
+])
+def test_a_watch_that_names_its_box_or_strap_reaches_pricing(tmp_path, brand, title):
+    out = _run(tmp_path / "a", title, 20, feed=None, brand=brand)
+    assert out["sent"], out["reason"]
+    assert "over half" in _run(tmp_path / "b", title, 66.85, feed=None, brand=brand)["reason"]
+
+
+@pytest.mark.parametrize(("brand", "title"), [
+    ("Citizen", "citizen watch box presentation black display outer box included no watch included"),
+    ("Citizen", "vintage 70s citizen quartz digital crystron lc watch movement parts"),
+    ("Citizen", "citizen eco drive e111 s063426 black mens watch untested missing links"),
+    ("Bulova", "caravelle by bulova mens two tone quartz day date watch missing caseback"),
+    ("Victorinox", "vintage victorinox swiss army sport line 36 mm watch black dial head only parts rep"),
+    ("Bulova", "bulova and bulova accutron watch bundle project"),
+    ("Citizen", "Citizen Eco-Drive leather strap 20mm black"),
+    ("Citizen", "Citizen mens watch band 22mm rubber"),
+    ("Citizen", "Citizen Promaster watch rubber strap only"),
+    ("Citizen", "Citizen Eco-Drive box only"),
+    ("Movado", "Movado watch gift box"),
+    ("Seiko", "Seiko watch bracelet for SKX007"),
+    ("Bulova", "Bulova quartz movement"),
+    ("Bulova", "Bulova watch head no band"),
+    ("Seiko", "Seiko watch missing link"),
+    ("Bulova", "Bulova watch missing case back"),
+    ("Citizen", "Citizen watch untested"),
+    ("Movado", "Movado mens watch sold as-is"),
+    ("Wittnauer", "Wittnauer watch needs repair"),
+    ("Wittnauer", "Wittnauer watch does not work"),
+])
+def test_parts_boxes_and_broken_watches_never_reach_pricing(tmp_path, brand, title):
+    out = _run(tmp_path, title, 15, feed=None, brand=brand)
+    assert out is None or not (out["sent"] or out["photo"] or "over half" in out["reason"])
+
+
+def test_the_part_words_leave_the_older_watch_searches_alone(tmp_path):
+    # Real: an honest $127 Actus whose title ends in "automatic movement".
+    title = "Vintage Seiko Actus SS a stunning piece, 25-jewel automatic movement"
+    out = _run(tmp_path, title, 20, feed=None, brand="Seiko")
+    assert out["search"] == "vinted-seiko-automatic" and "part, incomplete" not in out["reason"]
 
 
 def test_the_seiko_catch_all_is_tried_last(tmp_path):
@@ -281,38 +363,6 @@ def test_watches_never_get_an_unchecked_ping(tmp_path):
             ntfy.assert_not_called()
 
 
-def _schedules(tmp_path, feeds):
-    with mock.patch.object(fast, "VINTED_TEXT_FEEDS", feeds):
-        lane = fast.VintedFastLane(state_path=tmp_path / "s", seen_db_path=tmp_path / "d",
-                                   log_path=tmp_path / "l", main_seen_db_path=tmp_path / "m")
-    return lane.schedule, lane._fallback_schedule
-
-
-def test_watch_feeds_take_no_read_from_any_other_feed(tmp_path):
-    makers = [f for f in fast.VINTED_TEXT_FEEDS if f.get("shares")]
-    assert {f["query"] for f in makers} == {
-        "citizen watch", "bulova watch", "movado watch", "wittnauer watch", "victorinox watch"}
-    assert all(f["background"] and f["category"] == "watches" and f["max_price"] == 90 for f in makers)
-    old = _schedules(tmp_path, [f for f in fast.VINTED_TEXT_FEEDS if not f.get("shares")])
-    new = _schedules(tmp_path, fast.VINTED_TEXT_FEEDS)
-    ours = {f"feed-text-{f['query']}" for f in makers} | {"feed-text-tissot"}
-    for before, after in zip(old, new):
-        assert len(after) % len(before) == 0
-        # Slot for slot the same reads; only Tissot's own turn changes hands.
-        for i, slot in enumerate(after):
-            was = before[i % len(before)]
-            assert slot == was or (was[1]["id"] == "feed-text-tissot" and slot[1]["id"] in ours), i
-        reads = Counter(slot[1]["id"] for slot in after)
-        assert ours <= reads.keys() and reads["feed-text-citizen watch"] == 3
-
-
-def test_no_tissot_feed_means_no_watch_feeds(tmp_path):
-    feeds = [f for f in fast.VINTED_TEXT_FEEDS if f["query"] != "tissot"]
-    schedule, _fallback = _schedules(tmp_path, feeds)
-    assert not any("watch" in (slot[1].get("query") or "") and slot[1]["query"] != "hamilton watch"
-                   for slot in schedule)
-
-
 # --- the ring --------------------------------------------------------------
 
 RING = [
@@ -332,9 +382,7 @@ RING = [
 
 
 @pytest.mark.parametrize(("title", "price"), RING)
-@pytest.mark.parametrize("switch", [0, 45])
-def test_ring_listings_stay_blocked(tmp_path, monkeypatch, title, price, switch):
-    monkeypatch.setattr(fast, "VINTED_CHEAP_SEIKO_MAX_ITEM", float(switch))
+def test_ring_listings_stay_blocked(tmp_path, title, price):
     brand = title.replace("Men’s ", "").split()[0].title()
     fresh = _run(tmp_path / "fresh", title, price, feed=None, brand=brand, reviews=0, age_days=0)
     closet = _run(tmp_path / "closet", title, price, feed=None, brand=brand, reviews=0,
@@ -358,55 +406,3 @@ def test_a_ring_row_stopped_on_price_still_counts_toward_the_flood(tmp_path):
     out = _run(tmp_path, "Men’s tissot prx powermatic 80 automatic watch - 40mm", 96, feed=None, brand="Tissot",
                reviews=0, lane=lane, item_id="9003")
     assert not out["sent"] and "scam-ring flood" in out["reason"], out["reason"]
-
-
-# --- Part 3: cheap old Seikos ----------------------------------------------
-
-def test_the_lane_ships_off_and_reads_search_maker_and_price(monkeypatch):
-    listing = lambda title, price: {"title": title, "price": {"value": str(price)}}
-    seiko = listing("Seiko 5 automatic", 30)
-    assert CONFIG["VINTED_CHEAP_SEIKO_MAX_ITEM"] == 0 == fast.VINTED_CHEAP_SEIKO_MAX_ITEM
-    assert not fast._cheap_seiko("vinted-seiko-automatic", seiko)
-    monkeypatch.setattr(fast, "VINTED_CHEAP_SEIKO_MAX_ITEM", 45.0)
-    for search_id in ("vinted-seiko-automatic", "vinted-seiko-5-sports", "vinted-seiko-other"):
-        assert fast._cheap_seiko(search_id, seiko)
-        assert fast._cheap_seiko(search_id, listing("Seiko watch", 45))
-        assert not fast._cheap_seiko(search_id, listing("Seiko watch", 45.5))
-        assert not fast._cheap_seiko(search_id, listing("Orient automatic", 30))
-    for search_id in ("vinted-seiko-presage", "vinted-hamilton-khaki", "vinted-citizen", None):
-        assert not fast._cheap_seiko(search_id, seiko)
-    assert not fast._cheap_seiko("vinted-seiko-other", None)
-
-
-@pytest.mark.parametrize(("title", "price", "kw"), [
-    # R1 and R2: real, his only other watch was a Geneva.
-    ("seiko automatic watch", 30, dict(reviews=0, closet=[("5", "Geneva watch")])),
-    ("Seiko 5 7S26 automatic watch, runs", 40, dict(reviews=0)),  # R2
-    ("Seiko Automatic", 25, dict(reviews=1, rating=1.0)),  # R4: real, one review at 5.0
-    ("Seiko 5 Sports watch", 15, dict(reviews=14, rating=0.98)),  # R4: real, 14 reviews at 4.9
-])
-def test_the_switch_frees_an_honest_cheap_seiko(tmp_path, monkeypatch, title, price, kw):
-    assert not _run(tmp_path / "off", title, price, feed=None, brand="Seiko", **kw)["sent"]
-    monkeypatch.setattr(fast, "VINTED_CHEAP_SEIKO_MAX_ITEM", 45.0)
-    out = _run(tmp_path / "on", title, price, feed=None, brand="Seiko", **kw)
-    assert out["sent"], out["reason"]
-    assert ("NEW SELLER" in out["result"]["listing_age_note"]) is (kw["reviews"] == 0)
-
-
-@pytest.mark.parametrize(("title", "price", "kw", "why"), [
-    ("seiko automatic watch", 30, dict(reviews=0, closet=[("5", "Geneva watch"), ("6", "tissot prx")]), "other watches"),
-    ("seiko automatic watch", 30, dict(reviews=0, closet=[("6", "MacBook Air")]), "electronics"),
-    ("seiko automatic watch", 30, dict(reviews=0, age_days=1), "never-ship"),
-    ("Seiko automatic watch, black dial, 98% new", 30, dict(reviews=0), "spec-sheet"),
-    ("Seiko Automatic", 25, dict(reviews=0), "bare brand-name"),
-    ("seiko automatic watch", 25, dict(reviews=0), "below fake-price floor"),  # R4 needs a review
-    ("Seiko Automatic", 25, dict(reviews=3, rating=0.85), "below fake-price floor"),
-    ("Seiko automatic watch 7S26", 40, dict(reviews=0, ai={"counterfeit_suspected": True}), "counterfeit"),
-    ("Seiko automatic watch 7S26", 40, dict(reviews=0, ai={"estimated_resale_value": 70}), "70%-off"),
-    ("Seiko automatic watch", 40, dict(reviews=0), "over half"),
-    ("Hamilton Khaki quartz watch", 45, dict(reviews=0, closet=[("5", "Geneva watch")]), "other watches"),
-])
-def test_everything_else_still_blocks_in_the_lane(tmp_path, monkeypatch, title, price, kw, why):
-    monkeypatch.setattr(fast, "VINTED_CHEAP_SEIKO_MAX_ITEM", 45.0)
-    out = _run(tmp_path, title, price, feed=None, brand=title.split()[0].title(), **kw)
-    assert not out["sent"] and why in out["reason"], out["reason"]
