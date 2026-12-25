@@ -5317,6 +5317,11 @@
   "VINTED_OFFER_MIN_LIST_TOPS": 20,
   "VINTED_TEXT_SLOTS_PER_BRAND": 2,
   "VINTED_SHELF_FEED": {"brand_ids": [174480, 203598, 219848, 103740, 414476, 360098, 2847834], "catalog": 79, "max_price": 100},
+  "VINTED_TOPS_SHELF_FEEDS": [
+    {"id": "feed-zegna-tops-shelf", "brand_ids": [174480, 203598], "catalog": [536, 5492], "max_price": 20},
+    {"id": "feed-tops-shelf", "brand_ids": [219848, 103740, 414476, 360098, 2847834], "catalog": [536, 5492], "max_price": 45},
+    {"id": "feed-suit-shelf", "brand_ids": [174480, 203598, 219848, 103740, 414476, 360098, 469314, 238464, 2847834], "catalog": [1789], "max_price": 175}
+  ],
   "VINTED_COAT_SHELF_FEED": {"brand_ids": [174480, 203598, 219848, 103740, 414476, 360098, 469314, 238464, 154396, 4559, 2847834, 214728, 129238, 234708, 15430438], "catalog": 2533, "max_price": 175},
   "VINTED_TEXT_FEEDS": [
     {"query": "zegna", "max_price": 235, "slots": 6},

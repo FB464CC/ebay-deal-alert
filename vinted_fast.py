@@ -34,7 +34,8 @@ import platforms as marketplaces
 
 
 VINTED_FAST_POLL_SECONDS = float(engine._CONFIG.get("VINTED_FAST_POLL_SECONDS", 4))
-VINTED_FAST_PAGE_SIZE = 24
+# 12-24: was 24. Same number of requests; a cut 12 h after listing is still on the page.
+VINTED_FAST_PAGE_SIZE = 96
 # Combined feeds replace the one-search-per-tick rotation (38 searches x 4s =
 # every search refreshed only every ~2.5 min). One request watches every
 # luxury brand: the JSON search with attribute_ids[brand] (Vinted renamed the
@@ -65,6 +66,9 @@ VINTED_SHELF_FEED = engine._CONFIG.get("VINTED_SHELF_FEED")
 # rows, so one 96-row read sees every price cut. The word feeds hold 24 rows (hours):
 # a Barneys coat judged at $100 on 12-15 was cut to $23 and never looked at again.
 VINTED_COAT_SHELF_FEED = engine._CONFIG.get("VINTED_COAT_SHELF_FEED")
+# 12-24: shirts, polos and suits had no shelf: a Zegna shirt judged at $18 on 12-15 was cut
+# to $8 and never looked at again. One more shelf read a cycle, these in turn.
+VINTED_TOPS_SHELF_FEEDS = list(engine._CONFIG.get("VINTED_TOPS_SHELF_FEEDS", []))
 VINTED_ROW_PRICES_MAX = 40000
 VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # Owner 12-15: overcoat/topcoat and leather work-bag lanes. Fast-lane only, so
@@ -499,7 +503,8 @@ _VINTED_NOT_MENS = re.compile(
     r"|baby(?![\s-]+(?:blue|pink|cashmere|alpaca)))\b",
     re.IGNORECASE,
 )
-_MENS_TITLE = re.compile(r"\bmen(?:'|’)?s\b", re.IGNORECASE)
+# 12-24: "Loro Piana Men Jacket", $20, died as a women's size: "men" counts too.
+_MENS_TITLE = re.compile(r"\bmen(?:(?:'|’)?s)?\b", re.IGNORECASE)
 _WOMENS_TITLE = re.compile(r"\b(?:wom[ae]n|ladies|lady|girls?|unisex)", re.IGNORECASE)
 _WOMENS_FORMAT_SIZE = re.compile(r"^\s*(?:xxs|xs|s|m|l|xl|xxl)\s*/\s*us\b", re.IGNORECASE)
 # Poker merch and single chips the engine's identity gate lets through.
@@ -3042,6 +3047,8 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
         for feed_id, feed in (("feed-shelf", VINTED_SHELF_FEED), ("feed-coat-shelf", VINTED_COAT_SHELF_FEED))
         if feed and brand_ids is None and brand_slots is None
     ]
+    tops = [("brands", dict(feed)) for feed in VINTED_TOPS_SHELF_FEEDS
+            if brand_ids is None and brand_slots is None]
     brand_ids = VINTED_BRAND_FEED_IDS if brand_ids is None else brand_ids
     text_feeds = VINTED_TEXT_FEEDS if text_feeds is None else text_feeds
     brand_max_price = VINTED_BRAND_FEED_MAX_PRICE if brand_max_price is None else brand_max_price
@@ -3077,14 +3084,22 @@ def build_feed_schedule(brand_ids=None, text_feeds=None, brand_max_price=None, b
             # One shelf read a cycle, sweaters and coats in turn (every 3-5 min each), so
             # the house feeds keep their pace. A price cut there is on an old listing.
             order += turns + shelves[start // cycle % 2:][:1]
+            if tops:
+                order.append(tops[start // cycle % len(tops)])
     else:
-        order = _weighted_order(texts, text_feeds) + shelves
+        order = _weighted_order(texts, text_feeds) + shelves + tops
     schedule = []
     slots = VINTED_BRAND_SLOTS_PER_TEXT if brand_slots is None else brand_slots
     run = VINTED_TEXT_SLOTS_PER_BRAND if brand_slots is None else 1
     for start in range(0, len(order), run):
         schedule += [brand] * slots + order[start:start + run]
     return schedule
+
+
+def _catalog_ids(feed):
+    """A feed's Vinted categories: one id or a list. 5 = men's."""
+    catalog = feed.get("catalog", 5)
+    return list(catalog) if isinstance(catalog, (list, tuple)) else [catalog]
 
 
 def _response_status(response):
@@ -5011,7 +5026,7 @@ _SKIP_STANDS = re.compile(
     r"|scam|counterfeit|new seller|sellers listed|fake|^Vinted category is", re.IGNORECASE)
 _NO_VERDICT = frozenset({"NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE", "CRASHED", "DELIVERY_FAILED"})
 _PRICE_SKIP = re.compile(r"^price table:|over max price|^gap coat: [$~]|over half the")
-VINTED_SHELF_FEED_IDS = frozenset({"feed-shelf", "feed-coat-shelf"})
+VINTED_SHELF_FEED_IDS = frozenset({"feed-shelf", "feed-coat-shelf"} | {feed["id"] for feed in VINTED_TOPS_SHELF_FEEDS})
 VINTED_SECOND_LOOKS_PER_RUN = 60  # each opens one page
 VINTED_SECOND_LOOKS_QUEUED = 4  # of the 8 queue places
 VINTED_SECOND_LOOK_DAYS = 21
@@ -6844,7 +6859,7 @@ class VintedFastLane:
         params = [("brand_ids[]", brand_id) for brand_id in feed["brand_ids"]]
         # Men's catalog only (live check 11-03: drops ~18% of rows, all women's,
         # kids' or homeware, before they cost an item-page request).
-        params += [("catalog[]", feed.get("catalog", 5)), ("order", "newest_first")]
+        params += [("catalog[]", catalog) for catalog in _catalog_ids(feed)] + [("order", "newest_first")]
         if feed.get("max_price") is not None:
             params += [("price_to", feed["max_price"]), ("currency", "USD")]
         self._reserve_request()
@@ -7255,7 +7270,7 @@ class VintedFastLane:
             del params["search_text"]
             params.update({
                 "attribute_ids[brand]": ",".join(map(str, search["brand_ids"])),
-                "attribute_ids[catalog]": search.get("catalog", 5),  # 5 = men's
+                "attribute_ids[catalog]": ",".join(map(str, _catalog_ids(search))),
                 "per_page": 96,
             })
         if search.get("max_price") is None and self._fresh_reads:
