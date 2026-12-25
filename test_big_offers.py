@@ -245,8 +245,8 @@ def test_a_dearer_coat_still_needs_every_bar_at_the_offer_price(tmp_path, price,
 
 def test_a_work_bag_with_a_sold_price_can_be_an_offer_from_any_maker(tmp_path):
     bag = "Louis Vuitton brown Epi leather briefcase"  # sells for ~$296
-    offers, _alert, _photo, row = _lane_piece(tmp_path / "a", bag, 130, "Louis Vuitton", lanes.BRIEFCASE)
-    assert offers and offers[0][0].startswith("Offer $78"), row["reason"]
+    offers, _alert, _photo, row = _lane_piece(tmp_path / "a", bag, 150, "Louis Vuitton", lanes.BRIEFCASE)
+    assert offers and offers[0][0].startswith("Offer $90"), row["reason"]  # ~$107: 36%
     for n, (title, price, maker) in enumerate(((bag, 185, "Louis Vuitton"),  # ~$126 at $111: over 40%
                                                ("Tumi black leather briefcase", 100, "Tumi"))):
         offers, _alert, photo, row = _lane_piece(tmp_path / str(n), title, price, maker, lanes.BRIEFCASE)
@@ -254,9 +254,9 @@ def test_a_work_bag_with_a_sold_price_can_be_an_offer_from_any_maker(tmp_path):
 
 
 def test_a_dearer_piece_counts_its_offer_against_the_100_dollar_limit(tmp_path):
-    # Bottega sells for ~$453: $270 is 40% of it at $162, but over $100 and over 37%.
+    # Bottega sells for ~$453: ~$175 all-in at a $150 offer is under 40% of it, but over $100 and 37%.
     offers, _alert, photo, _row = _lane_piece(
-        tmp_path, "Bottega Veneta intrecciato leather briefcase", 265, "Bottega Veneta", lanes.BRIEFCASE)
+        tmp_path, "Bottega Veneta intrecciato leather briefcase", 250, "Bottega Veneta", lanes.BRIEFCASE)
     assert not offers and not photo
 
 
@@ -277,5 +277,7 @@ def test_a_good_deal_from_a_top_house_is_an_offer_only_from_60_dollars(tmp_path)
 
 
 def test_a_dearer_piece_gets_no_ask_for_half_message(tmp_path):
-    offers, row = _apparel(tmp_path, 115, 190)  # $58 would clear 40% of $190, the $69 offer does not
+    offers, row = _apparel(tmp_path / "a", 115, 190)  # $58 would clear 40% of $190, the $69 offer does not
     assert row["deal_rating"] == "Good Deal" and not offers
+    offers, row = _apparel(tmp_path / "b", 115, 155)  # only $58 is under half: no second look is spent on it
+    assert not offers and not row.get("vinted_strong_checked")

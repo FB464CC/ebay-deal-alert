@@ -1155,12 +1155,12 @@ def _watch_offer_possible(search_id, listing):
 
 
 def _watch_offer_bar_reason(view, category):
-    """At the offered price a watch passes every bar an ordinary watch alert does."""
+    """At the offered price a watch passes every bar an ordinary watch alert does. Half of
+    its used value is in the last one: its value is never over that (_merge_ai_result)."""
     if category != "watches":
         return None
     return (
-        _watch_steal_reason(view.get("search_id"), view["price"], (view.get("listing") or {}).get("title"))
-        or _max_all_in_reason(view)
+        _max_all_in_reason(view)
         or _vinted_watch_bar_reason(view, category)
         or engine.is_blocked_by_steal_quality_gate(view, category=category)
     )
