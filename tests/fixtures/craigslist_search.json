@@ -1,13 +1,13 @@
 {
   "data": {
     "categoryAbbr": "sga",
-    "canonicalUrl": "//www.craigslist.org/search/city/columbia-sc?cat=sga&lat=33.998&lon=-81.03&query=golf%20irons&radius=60",
+    "canonicalUrl": "//www.craigslist.org/search/city/columbia-sc?cat=sga&lat=34.0007&lon=-81.0348&query=golf%20irons&radius=60",
     "location": {
       "areaId": 101,
       "city": "Columbia",
       "country": "US",
-      "lat": 33.998,
-      "lon": -81.03,
+      "lat": 34.0007,
+      "lon": -81.0348,
       "region": "SC",
       "url": "columbia.craigslist.org"
     },

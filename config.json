@@ -1,8 +1,8 @@
 {
   "OWNER_TIMEZONE": "America/New_York",
   "GOLF_ALLOW_IRON_SETS": true,
-  "LOCAL_SEARCH_LAT": 33.998,
-  "LOCAL_SEARCH_LON": -81.03,
+  "LOCAL_SEARCH_LAT": 34.0007,
+  "LOCAL_SEARCH_LON": -81.0348,
   "LOCAL_PICKUP_MAX_MILES": 90,
   "FOCUS_SEARCH_IDS": [
     "car-uniden-r3",

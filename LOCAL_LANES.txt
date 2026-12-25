@@ -50,7 +50,7 @@ WHAT CHANGED
 - platforms.py: OfferUp full-feed GraphQL POST, local-only filter, configured location/radius, normalized pickup location/distance, zero-cost pickup landed price, shared proxy, deadline/pacing/backoff, and persistent 403/429 stop-for-run breaker; legacy SSR parser retained as a no-extra-request fallback.
 - platforms.py: new Craigslist sga JSON batch adapter, positional decoder, canonical posting/image URLs, dates/prices, haversine cutoff, location note, repost dedupe, shared proxy/deadline/pacing/backoff/breaker.
 - ebay_deal_alert.py: craigslist platform validation; validated per-search eBay opt-out; opt-out applied only to eBay rotation; Craigslist included in truthful sequential-batch health accounting; shared Facebook/OfferUp/Craigslist location-pin alert branch; OfferUp detail enrichment preserves the location first line and placeholder-price reconciliation.
-- config.json: LOCAL_SEARCH_LAT=33.998, LOCAL_SEARCH_LON=-81.03, LOCAL_PICKUP_MAX_MILES=90; craigslist added to MARKETPLACES_ENABLED; four fast $400 golf-equipment searches added with the established negatives, platforms [offerup,craigslist], ebay=false, and focus ids. Parsed HEAD comparison: 4 additions, 0 removals, 0 changes to the 228 pre-existing rows.
+- config.json: LOCAL_SEARCH_LAT=34.0007, LOCAL_SEARCH_LON=-81.0348, LOCAL_PICKUP_MAX_MILES=90; craigslist added to MARKETPLACES_ENABLED; four fast $400 golf-equipment searches added with the established negatives, platforms [offerup,craigslist], ebay=false, and focus ids. Parsed HEAD comparison: 4 additions, 0 removals, 0 changes to the 228 pre-existing rows.
 - Fixtures: tests/fixtures/offerup_graphql.json and tests/fixtures/craigslist_search.json (trimmed live response shapes).
 
 NEW TEST COVERAGE

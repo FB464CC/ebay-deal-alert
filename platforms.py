@@ -100,7 +100,7 @@ MARKETPLACE_BATCH_DEADLINE_SECONDS = _configured_marketplace_fetch_budget()
 
 def _configured_local_search_values():
     """Read local-pickup coordinates without importing the main module."""
-    defaults = (33.998, -81.03, 90.0)
+    defaults = (34.0007, -81.0348, 90.0)
     try:
         with Path(__file__).resolve().with_name("config.json").open(
             "r", encoding="utf-8"
