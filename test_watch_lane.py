@@ -445,7 +445,7 @@ def test_never_needs_a_battery_is_not_broken(title, refused):
     assert bool(fast._WATCH_PART_OR_PROJECT.search(title)) is refused
 
 
-@pytest.mark.parametrize("reviews,sent", [(0, False), (1, False), (25, True)])
+@pytest.mark.parametrize("reviews,sent", [(0, False), (1, False), (4, False), (5, True)])
 def test_a_new_maker_has_a_fake_price_floor(tmp_path, reviews, sent):
     out = _run(tmp_path, "Bulova Lunar Pilot moon watch chronograph mens", 25, feed=None,
                brand="Bulova", reviews=reviews, rating=1.0)

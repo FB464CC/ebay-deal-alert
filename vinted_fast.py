@@ -716,7 +716,7 @@ NEW_WATCH_SELLER_NOTE = (
 )
 
 
-VINTED_CHEAP_WATCH_SELLER_REVIEWS = 20
+VINTED_CHEAP_WATCH_SELLER_REVIEWS = 5  # 12-25 owner: 20 "is a lot"; the month's scam-shaped rows under a floor all had 0
 
 
 def _cheap_watch_reason(stats, listing, floor):
