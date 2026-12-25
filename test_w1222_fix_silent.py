@@ -201,6 +201,7 @@ def test_a_price_cut_behind_a_refused_item_is_kept(tmp_path):
     submit = pool.submit
     pool.submit = lambda fn, item, *a: submitted.append(item["id"]) or submit(fn, item, *a)
     with mock.patch.object(fast, "ThreadPoolExecutor", lambda *_a, **_k: pool), \
+            mock.patch.object(fast, "VINTED_SECOND_LOOKS_QUEUED", 99), \
             mock.patch.object(lane, "_backoff"):
         _run(lane, [_row(i, "10") for i in range(1, 10)], None)
     assert set(submitted) == set(ids)  # the ninth cut was dropped for good

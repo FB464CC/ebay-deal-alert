@@ -34,8 +34,7 @@ import platforms as marketplaces
 
 
 VINTED_FAST_POLL_SECONDS = float(engine._CONFIG.get("VINTED_FAST_POLL_SECONDS", 4))
-# 12-24: was 24. Same number of requests; a cut 12 h after listing is still on the page.
-VINTED_FAST_PAGE_SIZE = 96
+VINTED_FAST_PAGE_SIZE = 24
 # Combined feeds replace the one-search-per-tick rotation (38 searches x 4s =
 # every search refreshed only every ~2.5 min). One request watches every
 # luxury brand: the JSON search with attribute_ids[brand] (Vinted renamed the
@@ -6837,7 +6836,9 @@ class VintedFastLane:
             self._brand_misses = 0
             tags = [str((i.get("item_box") or {}).get("first_line") or "").strip().lower()
                     for i in items if isinstance(i, dict)]
-            if sum(tag in VINTED_BRAND_FEED_TAGS for tag in tags) * 2 < len(tags):
+            # Not for a shelf: one untagged row on a short one would slow the main feed all run.
+            if (feed.get("id") not in VINTED_SHELF_FEED_IDS
+                    and sum(tag in VINTED_BRAND_FEED_TAGS for tag in tags) * 2 < len(tags)):
                 logger.warning("vinted-fast brand filter ignored by Vinted; back to the web page this run")
                 self._fresh_reads = False
                 return status, None
@@ -7664,7 +7665,7 @@ class VintedFastLane:
                 return listing, None, steal_reason
         return listing, result, None
 
-    def _price_cuts(self, conn, items, new_items):
+    def _price_cuts(self, conn, items, new_items, backlog=False):
         """Known rows now 15%+ cheaper: forget the old verdict and judge again.
         12-08: a $190 sweater cut to $25 stayed "seen" and never pinged. The
         price is already in the page, so this costs no feed request."""
@@ -7678,6 +7679,11 @@ class VintedFastLane:
             old = self._row_price.get(raw)
             self._row_touched.add(raw)
             cut = old and price <= old * 0.85 and key not in self._alerted_item_ids
+            if cut and backlog:
+                self._second_looked.add(key)  # cut some time ago: the full check alerts, no FAST ping
+            if cut and raw not in new_ids and (
+                    len(self._pipeline_futures) + len(new_items) + len(cuts) >= VINTED_SECOND_LOOKS_QUEUED):
+                continue  # keeps its old price, so the next read sees the cut again
             if not old or cut:
                 self._row_price[raw] = price
             if cut:
@@ -8274,7 +8280,9 @@ class VintedFastLane:
                     items, high_water
                 )
                 if not self.dry_run:
-                    new_items += self._price_cuts(lane_conn, items, new_items)
+                    new_items += self._price_cuts(
+                        lane_conn, items, new_items,
+                        backlog=not high_water and search.get("id") in VINTED_SHELF_FEED_IDS)
                     new_items += self._second_looks(lane_conn, items, new_items, search, kind)
                 if new_items:
                     self.stats["new_items"] += len(new_items)

@@ -71,9 +71,33 @@ def test_both_kinds_of_request_ask_for_every_category(lane):
     assert [v for k, v in params if k == "catalog[]"] == [536, 5492]
 
 
-def test_a_word_feed_reads_96_rows(lane):
-    params, _ = _params(lane, {"id": "feed-text-zegna", "query": "zegna", "max_price": 235})
-    assert params["per_page"] == 96 and "attribute_ids[catalog]" not in params
+def test_a_shelfs_first_read_sends_no_fast_ping_and_leaves_room_for_fresh_rows(lane):
+    conn = engine.init_db(lane.seen_db_path)
+    rows = lambda price: [{**_shirt(price), "id": 100 + n} for n in range(30)]
+    lane._price_cuts(conn, rows(18), [])
+    first = lane._price_cuts(conn, rows(8), [], backlog=True)
+    assert len(first) == fast.VINTED_SECOND_LOOKS_QUEUED
+    assert {f"vinted:{100 + n}" for n in range(30)} <= lane._second_looked
+    left = lane._price_cuts(conn, rows(8), [])  # the next read takes the next ones
+    assert len(left) == fast.VINTED_SECOND_LOOKS_QUEUED and not {i["id"] for i in first} & {i["id"] for i in left}
+    conn.close()
+
+
+def test_a_later_cut_may_still_ping_fast(lane):
+    conn = engine.init_db(lane.seen_db_path)
+    lane._price_cuts(conn, [_shirt(18)], [])
+    assert lane._price_cuts(conn, [_shirt(8)], []) and not lane._second_looked
+    conn.close()
+
+
+def test_an_untagged_shelf_row_does_not_slow_the_main_feed(lane):
+    lane._fresh_reads = True
+    row = {**_shirt(8), "item_box": {}}
+    for feed_id, still_fast in (("feed-suit-shelf", True), ("feed-brands", False)):
+        with mock.patch.object(lane, "_catalog_request", return_value=(200, [row])), \
+                mock.patch.object(lane, "_update_alert_watch"):
+            lane._brand_catalog_request({"id": feed_id, "brand_ids": [1], "max_price": 45})
+        assert lane._fresh_reads is still_fast
 
 
 @pytest.mark.parametrize("title,mens", [
