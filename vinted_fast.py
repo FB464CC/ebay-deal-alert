@@ -4156,6 +4156,7 @@ _TOM_FORD_WANTED = re.compile(  # a garment or work bag that only mentions a poc
     r"|coats?|shirts?|polos?|tees?|ties?|trousers|pants|jeans|sweaters?|cardigans?|knit\w*)\b", re.IGNORECASE)
 # Alert audit 12-24: all six of these pings failed the full check or were the Sport line.
 # "Zegna sport shirt" stays: there the words name the garment. False switches the rule off.
+_ZEGNA_LINE_LABEL = re.compile(r"(?<!not )(?<!not a )\b(?:zegna\s*sports?|z\.?\s?zegna)\b", re.IGNORECASE)
 BLOCK_EVENT_TITLES = bool(engine._CONFIG.get("VINTED_BLOCK_EVENT_TITLES", True))
 _BLOCKED_TITLE_WORDS = re.compile(
     r"\b(?:pga|ryder\s+cup|faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
@@ -4890,7 +4891,7 @@ def _vinted_strong_prompt(result, brand):
         f"brand_label_visible_and_consistent is true only when a permanent label or "
         f"tag is clearly readable and consistent with genuine {brand}; a title, hangtag "
         "claim, familiar design, or logo alone is not enough. State what is readable in "
-        f"brand_label_reason. label_shows_different_brand is true when any readable "
+        f"brand_label_reason, with the line's name if the label shows one (Zegna Sport, Z Zegna). label_shows_different_brand is true when any readable "
         f"garment label names a maker other than {brand} (for example a store brand "
         f"suit made from {brand} fabric), otherwise false. maker_label_cut_out is true only when "
         "the photos or description show the maker's own neck or inside label was cut, ripped "
@@ -5698,6 +5699,10 @@ class VintedFastLane:
     def _strong_look_veto_reason(self, result):
         if result.get("vinted_strong_checked") is not True:
             return None
+        # Owner 12-24: an $8 shirt titled plain "Zegna" had a Zegna Sport label. Mainline only.
+        label = str(result.get("vinted_strong_brand_label_reason") or "")
+        if result.get("vinted_brand_key") == "zegna" and _ZEGNA_LINE_LABEL.search(label):
+            return f"Z Zegna / Zegna Sport label, mainline Zegna only: {label}"
         # The store-brand label on an LP-cloth overcoat is expected (its own row).
         gap_coat = result.get("vinted_gap_coat") is True
         _halve_for_cut_label(result)
