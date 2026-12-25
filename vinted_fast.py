@@ -719,6 +719,11 @@ NEW_WATCH_SELLER_NOTE = (
 VINTED_CHEAP_WATCH_SELLER_REVIEWS = 5  # 12-25 owner: 20 "is a lot"; the month's scam-shaped rows under a floor all had 0
 
 
+def _established_watch_seller(stats):
+    return (stats.get("feedback_count", 0) >= VINTED_CHEAP_WATCH_SELLER_REVIEWS
+            and stats.get("feedback_reputation", 0.0) >= VINTED_MIN_SELLER_RATING)
+
+
 def _cheap_watch_reason(stats, listing, floor):
     """Owner 11-17: under the fake-price floor a watch is no longer rejected
     on price alone - a long-standing seller may be clearing a parent's
@@ -732,7 +737,7 @@ def _cheap_watch_reason(stats, listing, floor):
         return f"{lead} with scam-shop copy ('{copy.group(0)}')"
     reviews = stats.get("feedback_count", 0)
     rating = stats.get("feedback_reputation", 0.0)
-    if reviews < VINTED_CHEAP_WATCH_SELLER_REVIEWS or rating < VINTED_MIN_SELLER_RATING:
+    if not _established_watch_seller(stats):
         return (
             f"{lead} and seller not established: {reviews:g} reviews, "
             f"{rating * 5:.1f} stars (needs {VINTED_CHEAP_WATCH_SELLER_REVIEWS}+ at 4.5+)"
@@ -1056,6 +1061,11 @@ VINTED_OFFER_MIN_LIST = float(engine._CONFIG.get("VINTED_OFFER_MIN_LIST", 0))
 # Owner 11-10: offers are underused and polos rarely alert. PM polos list at
 # $10-$20, so tops got offers from $12; pants and shorts kept the $25 floor.
 VINTED_OFFER_MIN_LIST_TOPS = float(engine._CONFIG.get("VINTED_OFFER_MIN_LIST_TOPS", 0))
+# Owner 12-25: an offer is worth his time on watches and dearer pieces, not on cheap shirts.
+# List prices from which a watch can be an offer at all, and from which clothing and bags
+# need only pass every bar at the offer price (_big_offer). 0 = off.
+VINTED_WATCH_OFFER_MIN_LIST = float(engine._CONFIG.get("VINTED_WATCH_OFFER_MIN_LIST", 0))
+VINTED_BIG_OFFER_MIN_LIST = float(engine._CONFIG.get("VINTED_BIG_OFFER_MIN_LIST", 0))
 _BOTTOMS = re.compile(
     r"\b(?:pants?|trousers?|shorts|chinos?|jeans|slacks|sweatpants|joggers?|bermudas?|trunks)\b",
     re.IGNORECASE,
@@ -1129,6 +1139,39 @@ def _offer_view(result, fraction=VINTED_OFFER_FRACTION):
         "deal_rating": rating,
         "discount_pct": discount,
     }
+
+
+def _watch_offer_possible(search_id, listing):
+    """Could the lowest offer Vinted takes put this watch under both price lines? Asked before
+    the page and the photo check, so a watch no offer can save costs neither."""
+    price = engine._sane_ai_price((listing.get("price") or {}).get("value")) or 0
+    if not VINTED_WATCH_OFFER_MIN_LIST or price < VINTED_WATCH_OFFER_MIN_LIST:
+        return False
+    title = listing.get("title")
+    view = _offer_view({"search_id": search_id, "listing": listing, "item_price": price,
+                        "estimated_resale_value": _watch_used_value(search_id, title)})
+    return view is not None and not (
+        _watch_steal_reason(search_id, view["price"], title) or _max_all_in_reason(view))
+
+
+def _watch_offer_bar_reason(view, category):
+    """At the offered price a watch passes every bar an ordinary watch alert does."""
+    if category != "watches":
+        return None
+    return (
+        _watch_steal_reason(view.get("search_id"), view["price"], (view.get("listing") or {}).get("title"))
+        or _max_all_in_reason(view)
+        or _vinted_watch_bar_reason(view, category)
+        or engine.is_blocked_by_steal_quality_gate(view, category=category)
+    )
+
+
+def _big_offer(result):
+    """A dearer top-house piece, or a work bag or coat with a real sold price."""
+    price = engine._sane_ai_price(result.get("item_price")) or 0
+    return bool(VINTED_BIG_OFFER_MIN_LIST) and price >= VINTED_BIG_OFFER_MIN_LIST and (
+        result.get("vinted_brand_key") in VINTED_OFFER_BRANDS
+        or _lane_kind(result.get("search_id")) is not None and _price_table_row(result) is not None)
 
 
 def _offer_slot_open(conn, rating, kind="offer"):
@@ -2562,7 +2605,7 @@ VINTED_WATCH_FLOOD_MIN_PRICE = 50
 _WATCH_FLOOD_BRAND = re.compile(r"hamilton|seiko|tissot|orient|longines")
 
 
-def _watch_flood_reason(conn, search_id, price, item_id, seller, reviews, now=None):
+def _watch_flood_reason(conn, search_id, price, item_id, seller, reviews, now=None, record=True):
     """Record this watch row; a reason when it completes a same-price flood."""
     if float(price) < VINTED_WATCH_FLOOD_MIN_PRICE:
         return None
@@ -2578,10 +2621,11 @@ def _watch_flood_reason(conn, search_id, price, item_id, seller, reviews, now=No
     conn.execute(
         "DELETE FROM watch_price_seen WHERE seen_at < ?", (now - VINTED_WATCH_FLOOD_SECONDS,)
     )
-    conn.execute(
-        "INSERT OR IGNORE INTO watch_price_seen VALUES (?, ?, ?, ?, ?)",
-        (str(item_id), brand, price, seller, now),
-    )
+    if record:
+        conn.execute(
+            "INSERT OR IGNORE INTO watch_price_seen VALUES (?, ?, ?, ?, ?)",
+            (str(item_id), brand, price, seller, now),
+        )
     # The paid-AI ledger writes to this same file; an open write here locked it.
     conn.commit()
     if reviews is not None and reviews >= VINTED_WATCH_FLOOD_TRUSTED_REVIEWS:
@@ -4514,6 +4558,10 @@ def _price_table_ceiling_reason(result, category):
         ]
     if None in ratings or any(r in {"Steal", "Great Deal"} for r in ratings):
         return None
+    if lane and _big_offer(result):  # any maker with a sold row, when an offer could reach the line
+        view = _offer_view({**result, "estimated_resale_value": ceiling})
+        if view["price"] <= ceiling * _steal_fraction(result) and not _max_all_in_reason(view):
+            return None
     return (
         f"price table: ~${paid:.0f} all-in is over half the ${ceiling:g} "
         "this sells for used (no AI check)"
@@ -6037,6 +6085,8 @@ class VintedFastLane:
     def _try_offer_alert(self, conn, result, category, ai_result, search, hard_stop):
         """Alert a piece that clears every bar at a 60% offer, or failing that
         at half of list by message, but not at list."""
+        if category == "watches":
+            return self._try_watch_offer(conn, result, ai_result, search, hard_stop)
         if category not in VINTED_APPAREL_CATEGORIES:
             return False
         if result.get("vinted_gap_coat") and _price_table_row(result) is None:
@@ -6044,15 +6094,15 @@ class VintedFastLane:
         # Owner 11-26: Crown Crafted near-misses get an offer alert too ("I would
         # have offered him like $9 and then met him in the middle at like 12").
         crown = _is_crown_crafted(result)
-        if (
-            result.get("vinted_brand_key") not in VINTED_OFFER_BRANDS
-            and not (search or {}).get("steal_only")
-            and not crown
-        ):
-            return False
         # Owner 12-03 (sweep rec #1): Good Deal / Fair at list went 0/49 as offers
-        # (Marginal too: only Steal / Great Deal at list).
-        if result.get("deal_rating") not in {"Steal", "Great Deal"}:
+        # (Marginal too: only Steal / Great Deal at list). 12-25: not asked of a dearer piece.
+        near = result.get("deal_rating") in {"Steal", "Great Deal"} and (
+            result.get("vinted_brand_key") in VINTED_OFFER_BRANDS
+            or bool((search or {}).get("steal_only"))
+            or crown
+        )
+        big = _big_offer(result)
+        if not near and not big:
             return False
         title = str((result.get("listing") or {}).get("title") or "")
         top = category in VINTED_PRICE_TABLE_CATEGORIES and not _BOTTOMS.search(title)
@@ -6064,6 +6114,8 @@ class VintedFastLane:
             ("offer", VINTED_OFFER_FRACTION),
             ("message", VINTED_MESSAGE_FRACTION),
         ):
+            if kind == "message" and not near:
+                continue
             view = _offer_view(result, fraction)
             if (
                 view is None
@@ -6089,13 +6141,33 @@ class VintedFastLane:
                 _halve_for_cut_label(result)  # on the result, so the near-bar check sees it too
                 view = _offer_view(result, fraction)
             if result.get("vinted_strong_checked") is True and not self._strong_look_veto_reason(view):
-                if not _offer_near_bar(result):
+                if not (big and kind == "offer") and not _offer_near_bar(result):
                     return False
                 return self._send_offer_alert(
                     conn, result, view, kind, category, ai_result, search, hard_stop,
                     sanity_future,
                 )
         return False
+
+    def _try_watch_offer(self, conn, result, ai_result, search, hard_stop):
+        """Owner 12-25: a watch over its line at list, under it at a 40% lower offer. Never
+        from a new seller: the ring in the fake Hamiltons and Tissots takes any offer."""
+        if (
+            not VINTED_WATCH_OFFER_MIN_LIST
+            or (engine._sane_ai_price(result.get("item_price")) or 0) < VINTED_WATCH_OFFER_MIN_LIST
+            or result.get("vinted_offer_seller") is not True
+        ):
+            return False
+        view = _offer_view(result)
+        if (
+            view is None
+            or _watch_offer_bar_reason(view, "watches")
+            or not _offer_slot_open(conn, view["deal_rating"])
+        ):
+            return False
+        view["vinted_conservative_resale_value"] = view["estimated_resale_value"]
+        return self._send_offer_alert(
+            conn, result, view, "offer", "watches", ai_result, search, hard_stop)
 
     def _counter_ceiling(self, result, category, search=None):
         """Highest whole-dollar price that still clears every bar the offer
@@ -6110,6 +6182,7 @@ class VintedFastLane:
                 view is not None
                 and not _steal_only_reason(view, search)
                 and not _vinted_apparel_bar_reason(view, category)
+                and not _watch_offer_bar_reason(view, category)
                 and not engine.is_blocked_by_steal_quality_gate(view, category=category)
                 and not self._strong_look_veto_reason(view)
             ):
@@ -6885,6 +6958,9 @@ class VintedFastLane:
     ):
         if result.pop("vinted_scam_hold", False):
             reason, verdict = VINTED_SCAM_GATE_REASON, "REJECTED"
+        over = result.get("vinted_watch_offer")
+        if over and verdict == "REJECTED" and reason != over:
+            reason = f"{over}; no offer: {reason}"  # its price is still why it is no alert
         if reason:
             result["verdict"] = verdict
             result["reason"] = reason
@@ -7287,8 +7363,10 @@ class VintedFastLane:
         """A skip that a cheaper price or a seller edit can undo."""
         reason = str(record.get("reason") or "")
         return (record.get("verdict") == "REJECTED"
-                # Judged before the page's Material box was read (12-22).
-                and (not record.get("ai_checked") or reason.startswith("gap coat: no wool"))
+                # Judged before the page's Material box was read (12-22). A watch checked for an
+                # offer still waits for a price cut, unless the check found something else.
+                and (not record.get("ai_checked") or reason.startswith("gap coat: no wool")
+                     or reason.startswith("watch can't be a steal") and "; no offer: " not in reason)
                 and not _SKIP_STANDS.search(reason))
 
     def _note_rules(self, state):
@@ -7330,7 +7408,7 @@ class VintedFastLane:
             reason = _off_profile_reason(listing.get("title")) or _menswear_shape_reason(
                 listing, result.get("vinted_brand_key"), category, wanted_shoes=_wanted_shoes(target, category))
         if category == "watches":
-            reason = _watch_steal_reason(
+            reason = not _watch_offer_possible(target.get("id"), listing) and _watch_steal_reason(
                 target.get("id"), result.get("vinted_expected_paid"), listing.get("title"))
         return reason or (_coat_too_dear(result) and "coat too dear") or _price_table_ceiling_reason(result, category)
 
@@ -7676,7 +7754,7 @@ class VintedFastLane:
         row_price = float((listing.get("price") or {}).get("value") or 0)
         too_dear = search.get("id") in _NEW_WATCH_SEARCHES and _watch_steal_reason(
             search.get("id"), row_price * (1 + engine.SALES_TAX_RATE), listing.get("title"))
-        if too_dear:
+        if too_dear and not _watch_offer_possible(search.get("id"), {**listing, "vinted_shipping": 0.0}):
             return too_dear
         min_price = engine._sane_ai_price(search.get("min_price"))
         if min_price is not None and row_price < min_price and category != "watches":
@@ -7860,7 +7938,11 @@ class VintedFastLane:
         if category == "watches":
             steal_reason = _watch_steal_reason(search.get("id"), result.get("vinted_expected_paid"), title)
             if steal_reason:
-                return listing, None, steal_reason
+                reviews = listing.get("seller_feedback_count")  # the page says; None: the member page will
+                if (reviews is not None and reviews < VINTED_CHEAP_WATCH_SELLER_REVIEWS) or (
+                        not _watch_offer_possible(search.get("id"), listing)):
+                    return listing, None, steal_reason
+                result["vinted_watch_offer"] = steal_reason  # an offer or nothing (_try_watch_offer)
         return listing, result, None
 
     def _price_cuts(self, conn, items, new_items, backlog=False):
@@ -8004,9 +8086,11 @@ class VintedFastLane:
             return
         # Every watch row past the cheap checks counts toward a flood, even
         # one a later gate (scam batch, relist) rejects.
+        over = result.get("vinted_watch_offer")
         flood = category == "watches" and _watch_flood_reason(
             conn, search.get("id"), item_price, item_id, _relist_key(item, listing)[1],
             listing.get("seller_feedback_count"),
+            record=not (over and search.get("id") == "vinted-seiko-other"),  # as when price stopped it
         )
         # Scam batches post the same generic title at the same price from
         # several accounts within minutes (3x "tom ford sunglasses" $69-70).
@@ -8146,6 +8230,12 @@ class VintedFastLane:
                     stats, listing, engine._sane_ai_price(search.get("min_price"))
                     or (_watch_used_value(search.get("id"), listing.get("title")) or 0) * 0.2
                 )
+                # An offer trusts nobody at a flooded price, however many reviews.
+                ring = _watch_flood_reason(
+                    conn, search.get("id"), item_price, item_id, seller_key, None, record=False)
+                result["vinted_offer_seller"] = not ring and _established_watch_seller(stats)
+                if over and not result["vinted_offer_seller"]:
+                    seller_reason = seller_reason or ring or over
             if not seller_reason and category == "fragrance":
                 seller_reason = _perfume_shop_reason(stats, item_id)
             if not seller_reason:
@@ -8286,7 +8376,8 @@ class VintedFastLane:
         )
         if gap_coat:
             result["vinted_gap_coat"] = result["vinted_strict_apparel"] = True
-        vinted_bar_reason = _max_all_in_reason(result) or (_gap_coat_reason(result) if gap_coat else (
+        vinted_bar_reason = (over and (_vinted_watch_bar_reason(result, category) or over)) or _max_all_in_reason(
+            result) or (_gap_coat_reason(result) if gap_coat else (
             _vinted_fragrance_bar_reason(result, category)
             or _vinted_watch_bar_reason(result, category)
             or _vinted_apparel_bar_reason(result, category)
