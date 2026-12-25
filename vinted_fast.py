@@ -865,6 +865,22 @@ VINTED_MAX_ALL_IN_BY_BRAND = {
 }
 
 
+# Owner 12-25: "idk if i wanna pay more than $100". The most any Vinted ping may cost,
+# shipping, fee and tax included, whatever the maker. An offer is judged on the price offered. 0 = off.
+VINTED_MAX_ALL_IN = float(engine._CONFIG.get("VINTED_MAX_ALL_IN", 0))
+
+
+def _over_max_all_in(paid):
+    return bool(VINTED_MAX_ALL_IN and paid is not None and paid > VINTED_MAX_ALL_IN)
+
+
+def _max_all_in_reason(result):
+    paid = engine._sane_ai_price(result.get("vinted_expected_paid"))
+    if _over_max_all_in(paid):
+        return f"~${paid:.0f} all-in is over his ${VINTED_MAX_ALL_IN:g} most for anything (owner 12-25)"
+    return None
+
+
 def _brand_all_in_cap(result):
     """Tops only: a Canali suit or coat at $70 can still be a real steal."""
     if result.get("category") not in {"knitwear", "other"}:
@@ -1569,6 +1585,8 @@ def _vinted_apparel_bar_reason(result, category):
     """Cheap-photo requirements that must pass before the strong look."""
     if category not in VINTED_APPAREL_CATEGORIES:
         return None
+    if _max_all_in_reason(result):  # here too: offers and the counter-offer ceiling ask this
+        return _max_all_in_reason(result)
     result["vinted_strict_apparel"] = True
     if result.get("vinted_photo_ai_checked") is not True:
         return "vinted menswear bar: real AI photo check missing"
@@ -3558,7 +3576,7 @@ VINTED_GAP_COAT_STRETCH_OFF = 0.85  # also the line that is called a Steal
 # stays under 70% of a known sold value, and is only called a Steal at half or less.
 VINTED_COAT_OWNER_MAX = 175.0
 VINTED_COAT_HARD_MAX = 250.0
-VINTED_GAP_COAT_MAX_SOLD_SHARE = 0.70
+VINTED_GAP_COAT_MAX_SOLD_SHARE = float(engine._CONFIG.get("VINTED_GAP_COAT_MAX_SOLD_SHARE", 0.70))
 VINTED_GRAIL_COAT_MIN_SOLD = 400.0
 # Owner 12-21, on the first version ($300 floor, any maker): "i want super nice ones".
 # So a top house, a top store's own label, or pure cashmere/camel hair; Theory's $745 is the floor.
@@ -6138,6 +6156,8 @@ class VintedFastLane:
             )
         ):
             return False
+        if _over_max_all_in((price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE)):
+            return False
         cap = _brand_all_in_cap({**result, "category": category})
         if cap is not None and (price + engine.get_shipping_cost(listing)) * (1 + engine.SALES_TAX_RATE) > cap:
             return False
@@ -8143,14 +8163,14 @@ class VintedFastLane:
         )
         if gap_coat:
             result["vinted_gap_coat"] = result["vinted_strict_apparel"] = True
-        vinted_bar_reason = _gap_coat_reason(result) if gap_coat else (
+        vinted_bar_reason = _max_all_in_reason(result) or (_gap_coat_reason(result) if gap_coat else (
             _vinted_fragrance_bar_reason(result, category)
             or _vinted_watch_bar_reason(result, category)
             or _vinted_apparel_bar_reason(result, category)
             or _pm_steal_only_reason(result, category)
             or _steal_only_size_reason(result, search)
             or _steal_only_reason(result, search)
-        )
+        ))
         if vinted_bar_reason:
             self._finish(
                 conn,

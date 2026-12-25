@@ -12,3 +12,12 @@ import ebay_deal_alert as engine
 def _temp_ledgers(monkeypatch, tmp_path):
     monkeypatch.setattr(engine, "AI_SPEND_DB_PATH", str(tmp_path / "ai_spend.db"))
     monkeypatch.setattr(engine, "DB_PATH", str(tmp_path / "seen_items.db"))
+
+
+@pytest.fixture(autouse=True)
+def _older_price_limits(monkeypatch):
+    """The rules written before 12-25 are tested at their own limits; the live $100
+    limit and 40% coat line have their own tests in test_max_100.py."""
+    import vinted_fast as fast
+    monkeypatch.setattr(fast, "VINTED_MAX_ALL_IN", 0.0)
+    monkeypatch.setattr(fast, "VINTED_GAP_COAT_MAX_SOLD_SHARE", 0.70)
