@@ -590,7 +590,7 @@ VINTED_WATCH_VALUE_CAPS = {
     "vinted-hamilton-jazzmaster": 290, "vinted-hamilton-intra-matic": 700,
     "vinted-orient-bambino": 190, "vinted-orient-star": 230,
     "vinted-orient-mako": 150, "vinted-orient-kamasu": 220, "vinted-longines": 270,
-    "vinted-citizen": 65, "vinted-bulova": 80, "vinted-movado": 80, "vinted-wittnauer": 100,
+    "vinted-citizen": 65, "vinted-bulova": 80, "vinted-movado": 80, "vinted-wittnauer": 60,
     "vinted-swiss-army": 63, "vinted-seiko-other": 65,
 }
 # First matching word wins.
@@ -605,13 +605,17 @@ _WATCH_TITLE_VALUES = {
         "vinted-hamilton-jazzmaster": [(r"automatic|auto\b|open[\s-]?heart|skeleton", 425)],
         "vinted-seiko-automatic": [("7s26|snk|snx", 115)],
         "vinted-seiko-5-sports": [("srpd|4r36", 196)],
-        "vinted-seiko-diver": [("solar|quartz|kinetic", 200)],
+        "vinted-seiko-diver": [(r"solar|quartz|kinetic|sne\d", 200)],
+        # No sold numbers read for these two: cautious guesses.
+        "vinted-king-seiko": [("quartz", 150), ("prospex|samurai|turtle", 300)],
         "vinted-longines": [("quartz", 300), (r"hydro\s?conquest|spirit|legend\s+diver|master\s+collection", 850)],
         "vinted-citizen": [("promaster|diver", 175), ("chrono", 130), (r"eco[\s-]?drive|solar", 85)],
         "vinted-bulova": [(r"lunar\s+pilot", 400), ("precisionist", 225), ("chrono", 125)],
         "vinted-movado": [("museum", 100)],
-        "vinted-wittnauer": [("quartz", 60)],
-        "vinted-swiss-army": [(r"i\.?n\.?o\.?x\b", 350), ("automatic", 400), ("chrono", 180)],
+        "vinted-wittnauer": [("quartz", 60), (r"automatic|wind|\d+\s?j\b|\d+[\s-]?jewel", 100)],
+        # "acero inox" is plain stainless steel, not the I.N.O.X. model.
+        "vinted-swiss-army": [(r"i\.n\.o\.x\b|^(?!.*(?:acero|acier|acciaio|stainless|steel|rostfrei)).*\binox\b", 350),
+                              ("automatic", 400), ("chrono", 180)],
         "vinted-seiko-other": [("solar", 80), ("chrono", 135)],
     }.items()
 }
@@ -679,7 +683,7 @@ _WATCH_PART_OR_PROJECT = re.compile(
     r"|^(?!.*watch)(?=.*\b(?:strap|band|bracelet)s?\b)(?!.*\b(?:2[7-9]|[345]\d)(?:\.\d)?\s?mm\b).*\b(?:1\d|2[0-6])\s?mm\b"
     r"|^(?!.*watch).*\bmovements?\b|\bdial\s+(?:and|&)\s+hands\b"
     r"|\bmissing\b(?!\s+(?:box|papers))|\b(?:no|without)\s+(?:an?\s+|the\s+)?(?:watch|band|strap|bracelet)\b"
-    r"|\bneeds?\s+(?:an?\s+)?(?:new\s+)?(?:repairs?|work|service|servicing|battery|band|strap|links?|crystal)\b"
+    r"|(?<!never )(?<!t )(?<!not )\bneeds?\s+(?:an?\s+)?(?:new\s+)?(?:repairs?|work|service|servicing|battery|band|strap|links?|crystal)\b"
     r"|\b(?:does\s+not|doesn['’]?t|not|won['’]?t)\s+work|\bcracked\b|\bas[\s-]is\b|\bprojects?\b|\bbundle\b",
     re.IGNORECASE,
 )
@@ -7670,6 +7674,10 @@ class VintedFastLane:
         if part:
             return f"watch title says part, incomplete or not working ('{part.group(0)[-40:]}')"
         row_price = float((listing.get("price") or {}).get("value") or 0)
+        too_dear = search.get("id") in _NEW_WATCH_SEARCHES and _watch_steal_reason(
+            search.get("id"), row_price * (1 + engine.SALES_TAX_RATE), listing.get("title"))
+        if too_dear:
+            return too_dear
         min_price = engine._sane_ai_price(search.get("min_price"))
         if min_price is not None and row_price < min_price and category != "watches":
             return (
@@ -7944,7 +7952,7 @@ class VintedFastLane:
         total_price = item_price + shipping
         fingerprint = engine.listing_fingerprint(listing)
         if result is None:
-            if str(cheap_reason).startswith("watch can't be a steal"):
+            if str(cheap_reason).startswith("watch can't be a steal") and search.get("id") != "vinted-seiko-other":
                 # 12-25: the title values stop more of the ring's rows on price, before the flood
                 # counter below. They still count there, or its other rows at that price get by.
                 _watch_flood_reason(
@@ -8136,6 +8144,7 @@ class VintedFastLane:
             if not seller_reason and category == "watches":
                 seller_reason = _cheap_watch_reason(
                     stats, listing, engine._sane_ai_price(search.get("min_price"))
+                    or (_watch_used_value(search.get("id"), listing.get("title")) or 0) * 0.2
                 )
             if not seller_reason and category == "fragrance":
                 seller_reason = _perfume_shop_reason(stats, item_id)

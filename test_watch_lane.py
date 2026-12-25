@@ -135,7 +135,7 @@ def _run(tmp_path, title, price, *, feed, brand="", reviews=12, rating=0.98, age
     ("movado", "Movado Museum Swiss made stainless steel watch", 100),
     ("movado", "Movado watch", 80),
     ("wittnauer", "Vintage Wittnauer Swiss Quartz Watch", 60),
-    ("wittnauer", "Wittnauer watch", 100),
+    ("wittnauer", "Wittnauer watch", 60),
     ("swiss-army", "Victorinox I.N.O.X. watch", 350),
     ("swiss-army", "Victorinox Swiss Army automatic", 400),
     ("swiss-army", "Victorinox chronograph", 180),
@@ -413,3 +413,47 @@ def test_a_ring_row_stopped_on_price_still_counts_toward_the_flood(tmp_path):
     out = _run(tmp_path, "Men’s tissot prx powermatic 80 automatic watch - 40mm", 96, feed=None, brand="Tissot",
                reviews=0, lane=lane, item_id="9003")
     assert not out["sent"] and "scam-ring flood" in out["reason"], out["reason"]
+
+
+# 12-25 review of this change: each of these pinged, or was refused, before its fix.
+@pytest.mark.parametrize("title,value", [
+    ("Reloj Victorinox acero inox", 63), ("Victorinox stainless/inox field watch", 63),
+    ("Stainless steel Victorinox inox watch", 63), ("Victorinox INOX mens watch", 350),
+    ("Victorinox I.N.O.X. 43mm", 350),
+])
+def test_inox_is_a_model_only_when_it_is_not_the_steel(title, value):
+    assert fast._watch_used_value("vinted-swiss-army", title) == value
+
+
+@pytest.mark.parametrize("search_id,title,value", [
+    ("vinted-king-seiko", "Vintage 1978 Seiko King Quartz 5855-5000 Men's Watch", 150),
+    ("vinted-king-seiko", "Seiko Prospex King Turtle SRPK01", 300),
+    ("vinted-king-seiko", "King Seiko 5625 automatic", 1200),
+    ("vinted-seiko-diver", "Seiko Sne597 Prospex Diver", 200),
+    ("vinted-wittnauer", "Wittnauer watch", 60), ("vinted-wittnauer", "Wittnauer 17 jewels", 100),
+])
+def test_the_cheaper_version_is_the_default(search_id, title, value):
+    assert fast._watch_used_value(search_id, title) == value
+
+
+@pytest.mark.parametrize("title,refused", [
+    ("Citizen Eco-Drive watch never needs a battery", False),
+    ("Citizen Eco-Drive watch doesn't need battery", False),
+    ("Citizen watch needs a battery", True), ("Bulova watch needs repair", True),
+])
+def test_never_needs_a_battery_is_not_broken(title, refused):
+    assert bool(fast._WATCH_PART_OR_PROJECT.search(title)) is refused
+
+
+@pytest.mark.parametrize("reviews,sent", [(0, False), (1, False), (25, True)])
+def test_a_new_maker_has_a_fake_price_floor(tmp_path, reviews, sent):
+    out = _run(tmp_path, "Bulova Lunar Pilot moon watch chronograph mens", 25, feed=None,
+               brand="Bulova", reviews=reviews, rating=1.0)
+    assert out["sent"] is sent
+    if not sent:
+        assert "below fake-price floor" in out["reason"]
+
+
+def test_a_cheap_plain_seiko_from_a_small_seller_can_ping(tmp_path):
+    # Half of $73 is ~$31 item price; the old $30 floor left a one-dollar window.
+    assert _run(tmp_path, "Seiko Automatic watch", 25, feed=None, brand="Seiko", reviews=5)["sent"]
