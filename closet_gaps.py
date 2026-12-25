@@ -104,7 +104,13 @@ def load(entries):
         if name not in GAPS:
             logger.warning("vinted-fast closet gap %r unknown, skipped", name)
             continue
-        specs[name] = {**GAPS[name], **entry}
+        spec = {**GAPS[name], **entry}
+        try:  # a quoted "20" would end every run at this feed's first read
+            spec["max"] = float(spec["max"])
+        except (TypeError, ValueError):
+            logger.warning("vinted-fast closet gap %r: max is not a number, skipped", name)
+            continue
+        specs[name] = spec
     return specs
 
 

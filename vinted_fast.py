@@ -4173,10 +4173,10 @@ _TOM_FORD_WANTED = re.compile(  # a garment or work bag that only mentions a poc
     r"|vestes?|coats?|shirts?|polos?|tees?|ties?|trousers|pants|jeans|sweaters?|cardigans?|knit\w*)\b", re.IGNORECASE)
 # Alert audit 12-24: all six of these pings failed the full check or were the Sport line.
 # "Zegna sport shirt" stays: there the words name the garment. False switches the rule off.
-_ZEGNA_LINE_LABEL = re.compile(r"(?<!not )(?<!not a )(?<!not the )(?<!no )(?<!nor )(?<!than )\b(?:zegna\s*sports?|z\.?\s?zegna)\b", re.IGNORECASE)
+_ZEGNA_LINE_LABEL = re.compile(r"(?<!\bnot )(?<!\bnot a )(?<!\bnot the )(?<!\bno )(?<!\bnor )(?<!\brather than )\b(?:zegna\s*sports?|z\.?\s?zegna)\b", re.IGNORECASE)
 BLOCK_EVENT_TITLES = bool(engine._CONFIG.get("VINTED_BLOCK_EVENT_TITLES", True))
 _BLOCKED_TITLE_WORDS = re.compile(
-    r"\b(?:pga|ryder\s+cup|(?<!not )(?<!no )faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
+    r"\b(?:pga|ryder\s+cup|(?<!\bnot )(?<!\bno )faux[\s-]*(?:leather|suede|fur|shearling|cashmere|wool|silk|down)"
     r"(?![\s-]+(?:\w+[\s-]+)?(?:collar|trim|lin))"
     r"|zegna\s*sports?(?![\s-]*(?:shirts?|coats?|jackets?|blazers?)\b))\b", re.IGNORECASE)
 
@@ -5163,7 +5163,7 @@ class VintedFastLane:
         self._row_touched = set()
         self._skipped = {}  # raw id -> its last free skip, from the decision log
         self._logged = set()  # raw ids with any verdict in the log
-        self._looked = {}  # raw id -> (price, title, size) already re-checked this run
+        self._looked = {}  # raw id -> every (price, title, size) already re-checked this run
         self._second_look_count = 0
         self._why_now = {}  # item id -> why an old listing is judged again, for its pings
         self._second_looked = set()  # item ids reopened this run: no unchecked FAST ping
@@ -6162,6 +6162,8 @@ class VintedFastLane:
             or 0 < VINTED_FAST_PING_MAX_AGE_MINUTES < age_m
         ):
             result["vinted_instant_held"] = True
+            result["vinted_held_for_age"] = not (  # not the scam shape: he should still hear of it
+                age_m >= VINTED_SCAM_STALE_MINUTES and price < resale * VINTED_SCAM_GATE_FRACTION)
             if listing.get("itemId") not in self._instant_held:  # feed peeks repeat
                 self._instant_held.add(listing.get("itemId"))
                 logger.info(
@@ -6804,6 +6806,15 @@ class VintedFastLane:
                     # (a fake "Biani" Brioni shirt left the Telegram ping uncorrected).
                     item_id=listing.get("itemId"), silent_mirror=True,
                 )
+        elif result.get("vinted_held_for_age") and not retry and verdict in {
+                "NO_AI_BUDGET", "STRONG_LOOK_UNAVAILABLE"}:
+            # Held for the full check, and the check never came: tell him, as before the switch.
+            self._followed_up.add(listing.get("itemId"))
+            self._ntfy(
+                _ping_name(result, result.get("item_price")),
+                self._followup_numbers(result, "Couldn't check the photos: your call"),
+                "4", "warning", listing.get("itemWebUrl"), item_id=listing.get("itemId"),
+            )
         if retry:
             self._retries[item_id] += 1
             result["reason"] = (f"{result.get('reason') or verdict} (retry "
@@ -7219,9 +7230,10 @@ class VintedFastLane:
                 continue
             price = (listing.get("price") or {}).get("value") or 0
             now = (price, listing.get("title"), listing.get("size"))
-            if self._looked.get(raw) == now:
+            looked = self._looked.setdefault(raw, set())  # all of them: two feeds' stored copies can differ
+            if now in looked:
                 continue
-            self._looked[raw] = now
+            looked.add(now)
             why = "on the shelf, never judged" if old is None else self._second_look_reason(old, listing, float(price))
             if not why:
                 continue
@@ -7875,8 +7887,10 @@ class VintedFastLane:
                     "relist of a listing already judged this run (same seller)",
                 )
                 return
-            same_seller = bool(seller_key) and seller_key == earlier[1]
+            same_seller = bool(seller_key) and seller_key == earlier[1] and len(earlier) == 3
             if strict and not same_seller and now - first_seen <= 900:
+                # Two sellers: a batch from here on, for the first one's next copy too.
+                self._listing_signatures[signature] = (*earlier[:3], "batch")
                 self._finish(
                     conn, result, item_id, fingerprint, total_price,
                     "identical title and price to another listing this run "
