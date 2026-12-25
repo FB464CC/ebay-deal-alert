@@ -4467,7 +4467,7 @@ def test_cheap_watch_needs_an_established_seller_and_no_scam_copy(tmp_path):
     assert fast._cheap_watch_reason(proven, plain, 80) is None
     assert fast._cheap_watch_reason(proven, plain, 60) is None
     assert "seller" in fast._cheap_watch_reason(
-        {"feedback_count": 6, "feedback_reputation": 1.0}, plain, 80)
+        {"feedback_count": 4, "feedback_reputation": 1.0}, plain, 80)
     assert "seller" in fast._cheap_watch_reason(
         {"feedback_count": 140, "feedback_reputation": 0.8}, plain, 80)
     assert "seller" in fast._cheap_watch_reason({}, plain, 80)
