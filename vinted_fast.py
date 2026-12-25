@@ -77,6 +77,9 @@ VINTED_TEXT_FEEDS = list(engine._CONFIG.get("VINTED_TEXT_FEEDS", []))
 # this lane runs). No max_price: the per-brand table row decides by % off.
 VINTED_LANE_SEARCHES = [dict(s) for s in engine._CONFIG.get("VINTED_LANE_SEARCHES", [])]
 _LANE_BY_SEARCH_ID = {s["id"]: s["lane"] for s in VINTED_LANE_SEARCHES}
+# 12-24: two $20 Coach briefcases were skipped only because the seller filed them under
+# Women. True lets the work-bag lane judge those; off until the owner says so.
+WOMENS_FILED_BAGS_OK = bool(engine._CONFIG.get("VINTED_WOMENS_FILED_BAGS_OK", False))
 # Polls of the brand feed per text-feed poll. Keep 1: the www.vinted.com
 # catalog page allows ~30 requests/min; at 2 (~40/min, 11-03 production) it
 # answered 429 every ~45 s and the 60 s backoffs blinded the lane half the time.
@@ -7584,6 +7587,7 @@ class VintedFastLane:
         if (
             top_catalog in blocked_tops and category != "fragrance" and not mens_watch
             and not (top_catalog == "women" and mens_title)
+            and not (top_catalog == "women" and WOMENS_FILED_BAGS_OK and _lane_kind(search.get("id")) == "bag")
         ):
             return listing, None, f"Vinted category is {top_catalog}, not menswear"
         if details.get("shipping_price") is not None:
