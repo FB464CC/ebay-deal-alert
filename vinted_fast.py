@@ -18,7 +18,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -2386,6 +2386,10 @@ def _fresh_account_reason(stats, user_id, newest_id, rows_seen, price, category)
 # those were this wave. Owner rule: a 0-review seller alone never blocks, so
 # this is a loud note, not a block.
 VINTED_SCAM_STALE_MINUTES = 1440
+# 12-24: all three unchecked pings since 12-10 on listings over 10 minutes old were junk
+# ($45 Brioni, $55 Cucinelli, $25 Zegna suit). A number here makes older listings wait
+# about 7 s for the full check, which still rings. 0 = off until the owner says so.
+VINTED_FAST_PING_MAX_AGE_MINUTES = int(engine._CONFIG.get("VINTED_FAST_PING_MAX_AGE_MINUTES", 0))
 
 
 def _stale_new_seller_note(stats, age_m):
@@ -5181,6 +5185,9 @@ class VintedFastLane:
         # The poll thread can still fetch feeds while that pipeline waits on AI.
         self._pipeline_pool = None
         self._pipeline_futures = []
+        # Verdicts waiting for that one worker. Fresh listings go before old rows
+        # (price cuts, shelf rechecks): 12-24 a shelf read held it for up to 17 s.
+        self._fresh_jobs, self._old_jobs = deque(), deque()
         self._claimed_items = set()
         self._request_lock = threading.Lock()
         self._poll_thread = None
@@ -6150,9 +6157,9 @@ class VintedFastLane:
             and (price * 1.05 + 0.70) * (1 + engine.SALES_TAX_RATE) > row[0] * VINTED_INSTANT_MAX_ROW_SHARE
         ):
             return False
-        if (
-            age_m is not None and age_m >= VINTED_SCAM_STALE_MINUTES
-            and price < resale * VINTED_SCAM_GATE_FRACTION
+        if age_m is not None and (
+            (age_m >= VINTED_SCAM_STALE_MINUTES and price < resale * VINTED_SCAM_GATE_FRACTION)
+            or 0 < VINTED_FAST_PING_MAX_AGE_MINUTES < age_m
         ):
             result["vinted_instant_held"] = True
             if listing.get("itemId") not in self._instant_held:  # feed peeks repeat
@@ -7058,6 +7065,10 @@ class VintedFastLane:
         with self._request_lock:
             self._respect_interval()
             self._last_request_started = self.clock()
+
+    def _next_queued_item(self):
+        """One submit per queued row, so each run takes exactly one job."""
+        self._process_queued_item(*(self._fresh_jobs or self._old_jobs).popleft())
 
     def _process_queued_item(self, item, target, deadline):
         # SQLite connections belong to the thread that created them.
@@ -8353,17 +8364,20 @@ class VintedFastLane:
                 new_items, next_water = items_newer_than_high_water(
                     items, high_water
                 )
+                fresh_count = len(new_items)
                 if search.get("gap"):
                     # Its own path: it never touches the house rules' seen rows,
                     # price memory or FAST pings.
                     if not self.dry_run:
                         self._closet_gap_alerts(lane_conn, main_conn, new_items, search["gap"])
                     new_items = []
+                    fresh_count = 0
                 elif not self.dry_run:
                     new_items += self._price_cuts(
                         lane_conn, items, new_items,
                         backlog=not high_water and search.get("id") in VINTED_SHELF_FEED_IDS)
                     new_items += self._second_looks(lane_conn, items, new_items, search, kind)
+                old_keys = {f"vinted:{_raw_vinted_item_id(i)}" for i in new_items[fresh_count:]}
                 if new_items:
                     self.stats["new_items"] += len(new_items)
                     totals["new_items"] += len(new_items)
@@ -8411,13 +8425,14 @@ class VintedFastLane:
                                 break  # the loop top backs off once, cursor restored
                         self._claimed_items.add(item_key)
                         self._retry_due.discard(item_key)
+                        jobs = self._old_jobs if item_key in old_keys else self._fresh_jobs
+                        jobs.append((item, target, deadline))
                         try:
                             self._pipeline_futures.append(
-                                self._pipeline_pool.submit(
-                                    self._process_queued_item, item, target, deadline
-                                )
+                                self._pipeline_pool.submit(self._next_queued_item)
                             )
                         except BaseException:
+                            jobs.pop()
                             self._claimed_items.discard(item_key)
                             raise
                 if next_water is not None:
