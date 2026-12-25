@@ -199,7 +199,8 @@ def test_a_price_cut_behind_a_refused_item_is_kept(tmp_path):
     pool = _FakePool(fast.VintedRequestBlocked(429))
     submitted = []
     submit = pool.submit
-    pool.submit = lambda fn, item, *a: submitted.append(item["id"]) or submit(fn, item, *a)
+    # 12-24: the row waits in the lane's own queue; the worker call carries no item.
+    pool.submit = lambda fn: submitted.extend(j[0]["id"] for j in [*lane._old_jobs, *lane._fresh_jobs]) or submit(fn)
     with mock.patch.object(fast, "ThreadPoolExecutor", lambda *_a, **_k: pool), \
             mock.patch.object(fast, "VINTED_SECOND_LOOKS_QUEUED", 99), \
             mock.patch.object(lane, "_backoff"):
