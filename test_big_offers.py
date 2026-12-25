@@ -120,9 +120,9 @@ def test_an_offer_trusts_no_seller_at_a_flooded_price(tmp_path, reviews):
 
 def test_a_watch_checked_for_an_offer_still_counts_toward_the_flood(tmp_path):
     lane = watch._lane(tmp_path)
-    for n, title in enumerate((DIVER, "Seiko diver watch steel")):
+    for n, title in enumerate((DIVER, "Seiko automatic diver watch steel")):
         _run(tmp_path, title, 200, lane=lane, item_id=str(9001 + n))
-    assert "3 sellers" in _run(tmp_path, "Seiko diver watch", 200, lane=lane, item_id="9003")["reason"]
+    assert "3 sellers" in _run(tmp_path, "Seiko automatic diver watch", 200, lane=lane, item_id="9003")["reason"]
 
 
 def test_a_plain_seiko_checked_for_an_offer_stays_out_of_the_flood(tmp_path):
@@ -211,6 +211,61 @@ def test_the_watch_switch(tmp_path, monkeypatch):
     assert _run(tmp_path / "b", "Tissot PRX Powermatic 80", 180, brand="Tissot")["offer"] is None
 
 
+@pytest.mark.parametrize(("title", "brand", "price"), [
+    ("Seiko 5 Sports Automatic Diver Watch SRPD65K2", "Seiko", 195),  # sells for ~$200, not $450
+    ("Vintage Automatic Seiko 5 Diver", "Seiko", 205), ("Seiko Divers Watch", "Seiko", 200),
+    ("Seiko 7T62 chronograph diver 200m", "Seiko", 200), ("Vintage Wittnauer Longines", "Longines", 125),
+])
+def test_an_offer_does_not_count_on_the_dearest_version(tmp_path, title, brand, price):
+    out = _run(tmp_path, title, price, brand=brand)
+    assert out["offer"] is None, out["offer"]
+
+
+@pytest.mark.parametrize("title", [DIVER, "Seiko Prospex SRPE93 Black Turtle Automatic Diver", "Seiko 6309 diver"])
+def test_a_named_automatic_diver_still_gets_its_offer(tmp_path, title):
+    assert _run(tmp_path, title, 200)["offer"][0].startswith("Offer $120")
+
+
+def _cut(lane, item, price):
+    row = {**item, "price": {"amount": str(price)}, "total_item_price": {"amount": str(round(price * 1.05 + .7, 2))}}
+    conn = engine.init_db(lane.seen_db_path)
+    lane._row_price.setdefault(str(item["id"]), float(item["price"]["amount"]))
+    found = lane._price_cuts(conn, [row], []) or lane._second_looks(conn, [row], [], {"id": "feed-brands"}, "brands")
+    conn.close()
+    return found
+
+
+def test_an_offer_ping_does_not_hold_back_the_alert_when_the_price_falls(tmp_path):
+    title = "Seiko Prospex SRP777 diver 200m"
+    out = _run(tmp_path, title, 200)
+    assert out["offer"] and _cut(out["lane"], out["item"], 120)  # same run: it was looked at only next run
+    again = _run(tmp_path, title, 120, lane=out["lane"])
+    assert again["alert"] and again["offer"] is None
+    assert not _cut(out["lane"], {**out["item"], "price": {"amount": "120"}}, 60)  # alerted: done
+
+
+def test_a_cut_that_is_still_only_an_offer_pings_once(tmp_path):
+    out = _run(tmp_path)
+    assert out["offer"] and _cut(out["lane"], out["item"], 165)
+    assert _run(tmp_path, price=165, lane=out["lane"])["offer"] is None
+
+
+def test_a_flooded_price_does_not_hide_a_later_cut_to_a_steal(tmp_path):
+    lane = watch._lane(tmp_path)
+    for n in range(2):
+        _run(tmp_path, f"Tissot PRX quartz {'blue' if n else 'green'}", 95, brand="Tissot", reviews=0, lane=lane, item_id=str(9001 + n))
+    out = _run(tmp_path, "Tissot PRX quartz mens", 95, brand="Tissot", reviews=40, lane=lane, item_id="9003")
+    assert "no offer: 3 sellers" in out["reason"]
+    assert _cut(lane, out["item"], 85)  # 11% off is ~$97 all-in, under half of ~$209
+    assert _run(tmp_path, "Tissot PRX quartz mens", 85, brand="Tissot", reviews=40, lane=lane, item_id="9003")["alert"]
+
+
+def test_no_offer_to_an_account_days_old_however_many_reviews(tmp_path):
+    lane = watch._lane(tmp_path)
+    lane._newest_user_id, lane._user_rows_seen = 1_000_009_001 + fast.VINTED_ACCOUNT_IDS_PER_DAY, 500
+    assert _run(tmp_path, lane=lane)["offer"] is None
+
+
 # --- dearer clothing and bags ----------------------------------------------
 
 def _lane_piece(tmp_path, title, price, brand, search, size=None, ai_resale=300, **kw):
@@ -272,6 +327,9 @@ def test_a_good_deal_from_a_top_house_is_an_offer_only_from_60_dollars(tmp_path)
     assert row["deal_rating"] == "Good Deal" and offers[0].startswith("Offer $39 Canali")
     offers, row = _apparel(tmp_path / "b", 55, 118)  # the same share of used, under $60: as before
     assert row["deal_rating"] == "Good Deal" and not offers
+    new = {"_http_status": 200, "feedback_count": 0.0, "feedback_reputation": 0.0}
+    with mock.patch.object(fast, "fetch_vinted_seller_stats", return_value=new):
+        assert not _apparel(tmp_path / "new", 65, 140)[0]
     assert not _apparel(tmp_path / "c", 12, 25, "Canali shirt", category="other")[0]
     assert not _apparel(tmp_path / "d", 65, 140, offer_brands=frozenset())[0]  # not a top house
 
