@@ -282,6 +282,13 @@ def test_a_title_without_the_maker_routes_on_its_tag(tmp_path, brand, search):
     assert out["search"] == search and out["sent"], out["reason"]
 
 
+@pytest.mark.parametrize(("brand", "title"), [
+    ("Citizen", "mens citizen eco drive blue ss"), ("Citizen", "AU1065-07E black 40mm"),
+    ("Bulova", "Marine Star steel"), ("Movado", "Movado Museum black dial")])
+def test_a_line_name_or_reference_is_enough_to_be_a_watch(tmp_path, brand, title):
+    assert _lane(tmp_path)._route(_item(title, 30, brand), None)["id"] == f"vinted-{brand.lower()}"
+
+
 # Real titles seen Dec 25.
 @pytest.mark.parametrize(("brand", "title"), [
     ("Citizen", "Citizen Eco-Drive Axiom Mens Watch AU1065-07E All Black 40mm w Box + Tag"),
