@@ -4233,8 +4233,9 @@ CAR_ELECTRONICS_REJECT_SIGNALS = re.compile(
     # 12-24: "not registered to any account" and "account removed" are good news.
     r"(?<!\bnot )(?<!\bnever )(?<!n't )(?<!\bno longer )"
     r"\b(?:bound|registered|linked|locked|tied)\s+to\s+(?:an?\s+|my\s+|the\s+|his\s+|her\s+|"
-    r"previous\s+|another\s+|someone'?s?\s+)?(?:[\w']+\s+)?account\b|"
-    r"\bneeds?\s+(?:the\s+|to\s+have\s+)?(?:\w+\s+)?account\s+remov|"
+    r"previous\s+|another\s+|someone'?s?\s+)?(?:[\w'’]+\s+)?account\b|"
+    r"\b(?:needs?|must|ha(?:s|ve)\s+to|can(?:'|’)?t|cannot|unable\s+to)\s+"
+    r"(?:(?!(?:but|and|already|had)\b)[\w'’]+\s+){0,5}account\s+remov|"
     r"\baccount\s+(?:(?:needs\s+to\s+be|must\s+be)\s+remov|removal)",
     re.IGNORECASE,
 )
@@ -6036,7 +6037,9 @@ _LOGO_STYLE_TALK = re.compile(
     # 12-24: "Preppy Old Money Country Club", "Golf Country Club Preppy", "Golf Resort Preppy".
     # A name in front ("Ridgewood Country Club Preppy") is still a club.
     rf"|\b{_STYLE_WORD}\s+country\s+club\b(?!\s+(?:of|logo|crest|embroider\w*)\b)"
-    rf"|\b(?:golf|vest|polo|shirt|jacket|zip|cotton)\s+(?:country\s+club|golf\s+resort)(?=\s+{_STYLE_WORD}\b)")
+    # Same for "Ridgewood Golf Country Club Classic": "golf" counts only after a plain word (12-25).
+    rf"|\b(?:(?:vest|polo|shirt|jacket|zip|cotton)\s+(?:golf\s+)?|(?:men['’]?s?|millar|large|medium|[sml]|xl)\s+golf\s+)"
+    rf"(?:country\s+club|golf\s+resort)(?=\s+{_STYLE_WORD}\b)")
 _PASS_PLAIN_WORDS = frozenset({"gap", "express", "arrow", "sonoma"})
 
 

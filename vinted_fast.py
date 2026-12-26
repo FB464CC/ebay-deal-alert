@@ -5324,6 +5324,7 @@ class VintedFastLane:
         self._summary_started = None
         self._instant_pinged = set()
         self._instant_held = set()
+        self._held_for_age = set()  # held only for age: he must hear if the check never finishes
         self._followed_up = set()
         # Sweep 12-02: item ids whose verdict a transient failure cost, and tries used.
         self._retry_due = set()
@@ -6367,6 +6368,8 @@ class VintedFastLane:
             result["vinted_instant_held"] = True
             result["vinted_held_for_age"] = not (  # not the scam shape: he should still hear of it
                 age_m >= VINTED_SCAM_STALE_MINUTES and price < resale * VINTED_SCAM_GATE_FRACTION)
+            if result["vinted_held_for_age"]:
+                self._held_for_age.add(listing.get("itemId"))
             if listing.get("itemId") not in self._instant_held:  # feed peeks repeat
                 self._instant_held.add(listing.get("itemId"))
                 logger.info(
@@ -6599,8 +6602,8 @@ class VintedFastLane:
         except (TypeError, ValueError):
             return
         if not hasattr(self, "_listed_age_m"):
-            self._id_frontier, self._listed_age_m = number, {}
-        self._id_frontier = max(self._id_frontier, number)
+            self._listed_age_m = {}
+        self._id_frontier = max(getattr(self, "_id_frontier", 0), number)
         self._listed_age_m[item_id] = round((self._id_frontier - number) / VINTED_IDS_PER_MINUTE)
 
     def _instant_prepass(self, conn, main_conn, items, kind, search):
@@ -7032,10 +7035,11 @@ class VintedFastLane:
         self._log_result(result)
         engine.mark_seen(conn, item_id, fingerprint, total_price)
 
-    def _followup_if_silent(self, item):
+    def _followup_if_silent(self, item, gave_up=False):
         raw_id = _raw_vinted_item_id(item)
         key = f"vinted:{raw_id}"
-        if key not in self._instant_pinged or key in self._followed_up:
+        held = gave_up and key in self._held_for_age and key not in self._instant_pinged
+        if (key not in self._instant_pinged and not held) or key in self._followed_up:
             return
         self._followed_up.add(key)
         price = marketplaces._to_float((item.get("price") or {}).get("amount"))
@@ -7044,9 +7048,9 @@ class VintedFastLane:
         self._ntfy(
             _ping_name(named, price),
             "Couldn't finish checking it: your call",
-            "2", "warning", f"https://www.vinted.com/items/{raw_id}",
+            "4" if held else "2", "warning", f"https://www.vinted.com/items/{raw_id}",
             # Like SKIP: the FAST ping reached Telegram, so its follow-up must too.
-            item_id=key, silent_mirror=True,
+            item_id=key, silent_mirror=not held,
         )
 
     def _followup_numbers(self, result, verdict, skip=False):
@@ -7309,9 +7313,9 @@ class VintedFastLane:
             if listing:
                 self._log_result({"listing": listing, "search_id": target.get("id"), "verdict": "CRASHED",
                                   "reason": f"item check crashed: {exc!r}"[:200]})
-            self._try_again(f"vinted:{_raw_vinted_item_id(item)}")
+            again = self._try_again(f"vinted:{_raw_vinted_item_id(item)}")
             # Sweep 12-02: an error must not leave a FAST ping with no follow-up.
-            self._followup_if_silent(item)
+            self._followup_if_silent(item, gave_up=not again)
             raise
         else:
             if f"vinted:{_raw_vinted_item_id(item)}" not in self._retry_due:  # its retry brings the verdict
@@ -7373,6 +7377,9 @@ class VintedFastLane:
         reason = str(record.get("reason") or "")
         if not record.get("ai_checked"):
             reason = reason.split("; no offer: ")[0]  # why it was no offer says nothing about a lower price
+        if (WOMENS_FILED_BAGS_OK and reason.startswith("Vinted category is women")
+                and _lane_kind(record.get("search_id")) == "bag"):
+            return record.get("verdict") == "REJECTED"  # skipped before the 12-24 switch
         return (record.get("verdict") == "REJECTED"
                 # Judged before the page's Material box was read (12-22). A watch checked for an
                 # offer still waits for a price cut, unless the check found something else.
@@ -8134,7 +8141,7 @@ class VintedFastLane:
                     "(scam batch pattern)",
                 )
                 return
-        else:
+        elif len(earlier or ()) < 4:  # a retry of the first row must not wipe the batch mark
             self._listing_signatures[signature] = (item_id, seller_key, now)
         fake_hat = _fake_hat_reason(
             listing.get("title"), item_price, self._hat_title_sellers, seller_key
@@ -8613,6 +8620,9 @@ class VintedFastLane:
                     continue
                 self.backoff_streak = 0
                 self._note_sellers(items)
+                # The whole page first: rows are aged oldest first, so a run's first batch all read 0 min.
+                self._id_frontier = max([getattr(self, "_id_frontier", 0)] + [
+                    int(raw) for raw in map(_raw_vinted_item_id, items) if str(raw or "").isdigit()])
                 for item in items:
                     if len(self.samples) >= 5:
                         break
