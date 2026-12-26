@@ -577,19 +577,19 @@ VINTED_STRICT_SELLER_CATEGORIES = frozenset({"fragrance", "watches", "neckwear"}
 # family really resells for used, and a steal is paying half of that or less, all-in.
 # 12-25: eBay sold prices. One number per search called a $90 quartz PRX (sells for
 # ~$209) a steal against the Powermatic's $450. This is the price when the title does
-# not say which version it is, so the cheaper one; the title words below raise it.
+# not say which version it is, so the cheaper one; the title words below change it.
 VINTED_WATCH_VALUE_CAPS = {
     "vinted-seiko-automatic": 73, "vinted-seiko-5-sports": 100,
     "vinted-seiko-presage": 300, "vinted-seiko-cocktail-time": 300,
-    "vinted-king-seiko": 1200, "vinted-seiko-alpinist": 600,
-    "vinted-seiko-diver": 450, "vinted-seiko-skx": 400, "vinted-seiko-turtle": 400,
+    "vinted-king-seiko": 450, "vinted-seiko-alpinist": 600,
+    "vinted-seiko-diver": 250, "vinted-seiko-skx": 285, "vinted-seiko-turtle": 290,
     "vinted-tissot-prx": 209, "vinted-tissot-visodate": 195,
     "vinted-tissot-le-locle": 300, "vinted-tissot-gentleman": 200,
     "vinted-tissot-seastar": 138, "vinted-tissot-powermatic": 400,
     "vinted-tissot-automatic": 180, "vinted-hamilton-khaki": 265,
-    "vinted-hamilton-jazzmaster": 290, "vinted-hamilton-intra-matic": 700,
+    "vinted-hamilton-jazzmaster": 290, "vinted-hamilton-intra-matic": 300,
     "vinted-orient-bambino": 190, "vinted-orient-star": 230,
-    "vinted-orient-mako": 150, "vinted-orient-kamasu": 220, "vinted-longines": 270,
+    "vinted-orient-mako": 150, "vinted-orient-kamasu": 194, "vinted-longines": 270,
     "vinted-citizen": 65, "vinted-bulova": 80, "vinted-movado": 80, "vinted-wittnauer": 60,
     "vinted-swiss-army": 63, "vinted-seiko-other": 65,
 }
@@ -603,12 +603,16 @@ _WATCH_TITLE_VALUES = {
         "vinted-tissot-automatic": [("powermatic", 400)],
         "vinted-hamilton-khaki": [(r"mechanical|automatic|auto\b|h69|h70", 425)],
         "vinted-hamilton-jazzmaster": [(r"automatic|auto\b|open[\s-]?heart|skeleton", 425)],
-        "vinted-seiko-automatic": [("7s26|snk|snx", 115)],
+        "vinted-hamilton-intra-matic": [("chrono", 1050)],
+        "vinted-seiko-automatic": [("diver|diving|scuba", 196), ("7s26|snk|snx", 115)],
         "vinted-seiko-5-sports": [("srpd|4r36", 196)],
-        "vinted-seiko-diver": [(r"solar|quartz|kinetic|sne\d", 200)],
-        # No sold numbers read for these two: cautious guesses.
-        "vinted-king-seiko": [("quartz", 150), ("prospex|samurai|turtle", 300)],
-        "vinted-longines": [("quartz", 300), (r"hydro\s?conquest|spirit|legend\s+diver|master\s+collection", 850)],
+        "vinted-seiko-diver": [(r"solar|quartz|kinetic|sne\d|7[ct]\d\d", 200), (r"seiko\s*5\b|srpd|snz[fh]", 196),
+                               ("7s26|7s35|skx|srp|6309|6306|7002", 280)],
+        "vinted-seiko-turtle": [("srp|spb", 365)],
+        "vinted-seiko-alpinist": [("quartz", 140)],
+        "vinted-king-seiko": [("quartz", 185), ("prospex|samurai|turtle", 300)],
+        "vinted-longines": [(r"wittnauer.*\bquartz|quartz.*\bwittnauer", 60), ("wittnauer", 100), ("quartz", 300),
+                             (r"hydro\s?conquest|spirit|legend\s+diver|master\s+collection", 850)],
         "vinted-citizen": [("promaster|diver", 175), ("chrono", 130), (r"eco[\s-]?drive|solar", 85)],
         "vinted-bulova": [(r"lunar\s+pilot", 400), ("precisionist", 225), ("chrono", 125)],
         "vinted-movado": [("museum", 100)],
@@ -1141,30 +1145,6 @@ def _offer_view(result, fraction=VINTED_OFFER_FRACTION):
     }
 
 
-# What an offer may count on, where the title value is too kind for an "over his line" watch. Offers
-# only. 12-25 sold prices: Seiko 5 Sports ~$196, a solar or unnamed diver ~$225, Wittnauer ~$100.
-_WATCH_OFFER_VALUES = {
-    "vinted-seiko-diver": [
-        (re.compile(r"\bseiko\s*5\b|\bsrpd|\bsnz[fh]", re.IGNORECASE), 196),
-        (re.compile(r"^(?!.*(?:automatic|7s26|7s35|4r3|6r1|6r3|8l35|6105|6306|6309|skx|srp|spb|sbd|sla\d|turtle|samurai|sumo))"
-                    r"|\bquartz\b|\b7[ct]\d\d\b", re.IGNORECASE | re.DOTALL), 225)],
-    "vinted-longines": [(re.compile("wittnauer", re.IGNORECASE), 100)],
-}
-
-
-def _watch_offer_value(search_id, title):
-    used = _watch_used_value(search_id, title)
-    low = next((v for words, v in _WATCH_OFFER_VALUES.get(search_id, ()) if words.search(str(title or ""))), None)
-    return used if used is None or low is None else min(used, low)
-
-
-def _watch_offer_value_reason(view):
-    """Half of that value, or his 37% of it past the $100 limit."""
-    used = _watch_offer_value(view.get("search_id"), (view.get("listing") or {}).get("title"))
-    share = VINTED_OVER_MAX_USED_SHARE if _over_max_all_in(view["price"]) else VINTED_WATCH_STEAL_FRACTION
-    return None if used is None or view["price"] <= used * share else f"an offer counts on ~${used} at most"
-
-
 def _watch_offer_possible(search_id, listing):
     """Could the lowest offer Vinted takes put this watch under both price lines? Asked before
     the page and the photo check, so a watch no offer can save costs neither."""
@@ -1175,8 +1155,7 @@ def _watch_offer_possible(search_id, listing):
     view = _offer_view({"search_id": search_id, "listing": listing, "item_price": price,
                         "estimated_resale_value": _watch_used_value(search_id, title)})
     return view is not None and not (
-        _watch_steal_reason(search_id, view["price"], title) or _max_all_in_reason(view)
-        or _watch_offer_value_reason(view))
+        _watch_steal_reason(search_id, view["price"], title) or _max_all_in_reason(view))
 
 
 def _watch_offer_bar_reason(view, category):
@@ -1186,7 +1165,6 @@ def _watch_offer_bar_reason(view, category):
         return None
     return (
         _max_all_in_reason(view)
-        or _watch_offer_value_reason(view)
         or _vinted_watch_bar_reason(view, category)
         or engine.is_blocked_by_steal_quality_gate(view, category=category)
     )

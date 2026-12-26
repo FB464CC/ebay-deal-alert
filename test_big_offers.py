@@ -13,7 +13,7 @@ import test_vinted_fast as old
 import test_watch_lane as watch
 import vinted_fast as fast
 
-DIVER = "Seiko automatic 7S26A diver 200m"  # sells for ~$450: $200 is ~$228 all-in, $120 is ~$137
+PRX = "Tissot PRX Powermatic 80 automatic"  # sells for ~$450: $200 is ~$228 all-in, $120 is ~$137
 
 
 @pytest.fixture(autouse=True)
@@ -23,12 +23,12 @@ def _live_limits(monkeypatch, _older_price_limits):
                         float(watch.CONFIG["VINTED_GAP_COAT_MAX_SOLD_SHARE"]))
 
 
-def _run(tmp_path, title=DIVER, price=200, *, brand="Seiko", reviews=12, rating=0.98, closet=(), top="Men",
+def _run(tmp_path, title=PRX, price=200, *, brand="", reviews=12, rating=0.98, closet=(), top="Men",
          description="Worn a few times, keeps time.", ai=None, part=False, lane=None, item_id="9001",
          page_reviews=True):
     """One brand-feed row end to end; only the network and the AI are faked."""
     lane = lane or watch._lane(tmp_path)
-    item = watch._item(title, price, brand, item_id, user_id=1_000_000_000 + int(item_id))
+    item = watch._item(title, price, brand or title.split()[0], item_id, user_id=1_000_000_000 + int(item_id))
     search = lane._route(item, None)
     details = {"_http_status": 200, "description": description, "catalog_path": [top, "Accessories", "Watches"],
                "image_urls": [], "shipping_price": 0}
@@ -62,7 +62,7 @@ def _run(tmp_path, title=DIVER, price=200, *, brand="Seiko", reviews=12, rating=
 def test_a_watch_that_a_40_percent_lower_offer_makes_a_steal_pings_as_an_offer(tmp_path):
     out = _run(tmp_path)
     title, body, priority, icon = out["offer"][:4]
-    assert title.startswith("Offer $120 Seiko") and not out["alert"]
+    assert title.startswith("Offer $120 Tissot") and not out["alert"]
     assert "Listed at $200. Offer $120, take up to $146\nPay ~$137 · " in body and "~$450 used" in body
     assert "seller 4.9/5 (12 reviews)" in body
     assert (priority, icon) == ("2", "moneybag")  # quiet, like every offer; never a FAST ping
@@ -77,7 +77,7 @@ def test_a_watch_that_a_40_percent_lower_offer_makes_a_steal_pings_as_an_offer(t
     (dict(title="Tissot Seastar watch", brand="Tissot", price=140), False),  # over half of $138 even at $84
     (dict(title="Seiko Presage Cocktail Time", price=185), False),  # $120 all-in: under half of $300, over 37%
     (dict(title="Seiko 5 automatic watch", price=45), False),  # a steal at $27, but too cheap to haggle over
-    (dict(title=DIVER + " gold tone"), False), (dict(top="Women"), False),
+    (dict(title=PRX + " gold tone"), False), (dict(top="Women"), False),
     (dict(description="Message me on WhatsApp"), False),
     (dict(ai={"counterfeit_suspected": True}), True), (dict(ai={"counterfeit_suspected": None}), True),
     (dict(ai={"damage_found": True}), True), (dict(ai={"brand_mismatch": True}), True),
@@ -109,20 +109,20 @@ def test_the_list_price_is_what_the_fake_price_floor_sees(tmp_path):
 @pytest.mark.parametrize("reviews", [0, 12])
 def test_an_offer_trusts_no_seller_at_a_flooded_price(tmp_path, reviews):
     lane = watch._lane(tmp_path)
-    for n, other in enumerate(("Seiko diver watch blue", "Seiko diver watch steel")):
+    for n, other in enumerate(("Tissot PRX quartz blue", "Tissot PRX quartz steel")):
         first = _run(tmp_path, other, 200, reviews=0, lane=lane, item_id=str(9001 + n))
         assert first["offer"] is None and "over half" in first["reason"]  # stopped on price, still counted
     out = _run(tmp_path, reviews=reviews, lane=lane, item_id="9003")
     assert out["offer"] is None and not out["photo"]
     if reviews:
-        assert "no offer: 3 sellers listed seiko watches at exactly $200" in out["reason"]
+        assert "no offer: 3 sellers listed tissot watches at exactly $200" in out["reason"]
 
 
 def test_a_watch_checked_for_an_offer_still_counts_toward_the_flood(tmp_path):
     lane = watch._lane(tmp_path)
-    for n, title in enumerate((DIVER, "Seiko automatic diver watch steel")):
+    for n, title in enumerate((PRX, "Tissot PRX Powermatic steel")):
         _run(tmp_path, title, 200, lane=lane, item_id=str(9001 + n))
-    assert "3 sellers" in _run(tmp_path, "Seiko automatic diver watch", 200, lane=lane, item_id="9003")["reason"]
+    assert "3 sellers" in _run(tmp_path, "Tissot PRX Powermatic", 200, lane=lane, item_id="9003")["reason"]
 
 
 def test_a_plain_seiko_checked_for_an_offer_stays_out_of_the_flood(tmp_path):
@@ -135,7 +135,7 @@ def test_a_plain_seiko_checked_for_an_offer_stays_out_of_the_flood(tmp_path):
 
 
 def test_a_watch_already_a_steal_at_list_gets_the_ordinary_alert(tmp_path):
-    out = _run(tmp_path, "Seiko Prospex diver 200m", 120)
+    out = _run(tmp_path, "Seiko Prospex diver 200m", 85)
     assert out["alert"] and out["offer"] is None
 
 
@@ -154,8 +154,8 @@ def test_the_ring_never_gets_an_offer(tmp_path, title, price):
 
 
 def test_the_counter_price_is_the_highest_that_clears_every_watch_bar(tmp_path):
-    result = {"item_price": 200.0, "search_id": "vinted-seiko-diver", "category": "watches",
-              "listing": {"title": DIVER, "vinted_shipping": 0.0}, "estimated_resale_value": 450.0,
+    result = {"item_price": 200.0, "search_id": "vinted-tissot-prx", "category": "watches",
+              "listing": {"title": PRX, "vinted_shipping": 0.0}, "estimated_resale_value": 450.0,
               "price_confidence": "high", "vinted_photo_ai_checked": True, "counterfeit_suspected": False,
               "damage_found": False, "watch_brand_mismatch": False}
     top = watch._lane(tmp_path)._counter_ceiling(result, "watches")
@@ -212,18 +212,22 @@ def test_the_watch_switch(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("title", "brand", "price"), [
-    ("Seiko 5 Sports Automatic Diver Watch SRPD65K2", "Seiko", 195),  # sells for ~$200, not $450
+    ("Seiko 5 Sports Automatic Diver Watch SRPD65K2", "Seiko", 195),  # sells for ~$196
     ("Vintage Automatic Seiko 5 Diver", "Seiko", 205), ("Seiko Divers Watch", "Seiko", 200),
     ("Seiko 7T62 chronograph diver 200m", "Seiko", 200), ("Vintage Wittnauer Longines", "Longines", 125),
+    ("Seiko automatic 7S26A diver 200m", "Seiko", 200),  # ~$137 at $120: over $100 and 37% of ~$280
+    ("Seiko automatic diver 200m", "Seiko", 145),  # ~$99 at $87: over half of ~$196
 ])
 def test_an_offer_does_not_count_on_the_dearest_version(tmp_path, title, brand, price):
     out = _run(tmp_path, title, price, brand=brand)
     assert out["offer"] is None, out["offer"]
 
 
-@pytest.mark.parametrize("title", [DIVER, "Seiko Prospex SRPE93 Black Turtle Automatic Diver", "Seiko 6309 diver"])
-def test_a_named_automatic_diver_still_gets_its_offer(tmp_path, title):
-    assert _run(tmp_path, title, 200)["offer"][0].startswith("Offer $120")
+@pytest.mark.parametrize(("title", "price", "offer"), [
+    ("Seiko 6309 diver", 145, 87), ("Seiko SKX007 diver", 145, 87), ("Seiko Prospex Turtle SRP777", 190, 114),
+])
+def test_a_named_automatic_diver_still_gets_its_offer(tmp_path, title, price, offer):
+    assert _run(tmp_path, title, price)["offer"][0].startswith(f"Offer ${offer} Seiko")
 
 
 def _cut(lane, item, price):
@@ -236,10 +240,9 @@ def _cut(lane, item, price):
 
 
 def test_an_offer_ping_does_not_hold_back_the_alert_when_the_price_falls(tmp_path):
-    title = "Seiko Prospex SRP777 diver 200m"
-    out = _run(tmp_path, title, 200)
+    out = _run(tmp_path)
     assert out["offer"] and _cut(out["lane"], out["item"], 120)  # same run: it was looked at only next run
-    again = _run(tmp_path, title, 120, lane=out["lane"])
+    again = _run(tmp_path, price=120, lane=out["lane"])
     assert again["alert"] and again["offer"] is None
     assert not _cut(out["lane"], {**out["item"], "price": {"amount": "120"}}, 60)  # alerted: done
 
