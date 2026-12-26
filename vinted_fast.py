@@ -616,7 +616,8 @@ _WATCH_TITLE_VALUES = {
         "vinted-longines": [(r"wittnauer.*\bquartz|quartz.*\bwittnauer", 60), ("wittnauer", 100), ("quartz", 300),
                              (r"hydro\s?conquest|spirit|legend\s+diver|master\s+collection", 850)],
         "vinted-citizen": [("promaster|diver", 175), ("chrono", 130), (r"eco[\s-]?drive|solar", 85)],
-        "vinted-bulova": [(r"lunar\s+pilot", 400), ("precisionist", 225), ("chrono", 125)],
+        # TFX is Bulova's cheap line: eBay sold median $35 (12-26, 14 exact-price sales).
+        "vinted-bulova": [(r"tfx\b", 35), (r"lunar\s+pilot", 400), ("precisionist", 225), ("chrono", 125)],
         "vinted-movado": [("museum", 100)],
         "vinted-wittnauer": [("quartz", 60), (r"automatic|wind|\d+\s?j\b|\d+[\s-]?jewel", 100)],
         # "acero inox" is plain stainless steel, not the I.N.O.X. model.

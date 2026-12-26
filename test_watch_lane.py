@@ -152,6 +152,8 @@ def _run(tmp_path, title, price, *, feed, brand="", reviews=12, rating=0.98, age
     ("bulova", "Bulova Precisionist", 225),
     ("bulova", "Bulova Marine Star chronograph", 125),
     ("bulova", "Bulova men's rectangular tank quartz watch", 80),
+    ("bulova", "TFX by Bulova Men's Watch 36B107 Blue Dial Silver Tone Stainless NIB Running", 35),
+    ("bulova", "Bulova TFX chronograph", 35),  # the cheap line, whatever else the title says
     ("movado", "Movado Museum Swiss made stainless steel watch", 100),
     ("movado", "Movado watch", 80),
     ("wittnauer", "Vintage Wittnauer Swiss Quartz Watch", 60),
@@ -184,6 +186,13 @@ def test_every_reader_of_the_value_reads_the_title():
         assert fast._real_used_price(result) == value
         fast._merge_ai_result(result, dict(AI), "watches")
         assert result["estimated_resale_value"] == value
+
+
+def test_a_55_dollar_tfx_by_bulova_neither_alerts_nor_offers(tmp_path):
+    # Owner 12-26: pinged as an offer at $55; the same 36B107 sells for $45 on eBay.
+    tfx = "TFX by Bulova Men's Watch 36B107 Blue Dial Silver Tone Stainless NIB Running"
+    out = _run(tmp_path, tfx, 55, feed=None, brand="Bulova", reviews=40)
+    assert not out["sent"] and "over half the ~$35" in out["reason"]
 
 
 def test_a_90_dollar_quartz_prx_is_no_steal_but_the_powermatic_still_is(tmp_path):
