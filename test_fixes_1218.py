@@ -1,4 +1,5 @@
 """12-18 check-in fixes: wardrobe-API closet, looser flat-price note, Telegram-only delivery."""
+import json
 from unittest import mock
 
 import pytest
@@ -16,7 +17,7 @@ def _wardrobe(prices, status="Very good"):
 
 
 def _session(status, body=None):
-    resp = mock.Mock(status_code=status)
+    resp = mock.Mock(status=status)
     resp.json.return_value = body or {}
     return mock.Mock(get=mock.Mock(return_value=resp))
 
@@ -94,3 +95,26 @@ def test_telegram_send_reports_delivery(monkeypatch):
     assert engine._telegram_send("STEAL x") is True
     monkeypatch.setattr(engine.requests, "post", mock.Mock(side_effect=engine.requests.exceptions.ConnectionError()))
     assert engine._telegram_send("STEAL x") is False
+
+
+def _live_response(status, body):
+    """The real class the live session returns: it has .status and no .status_code."""
+    custom = pytest.importorskip("scrapling.engines.toolbelt.custom")
+    return custom.Response(
+        url="https://www.vinted.com/api", content=json.dumps(body).encode(), status=status,
+        reason="", cookies={}, headers={"content-type": "application/json"}, request_headers={},
+    )
+
+
+def test_closet_reads_the_live_response_class():
+    session = mock.Mock(get=mock.Mock(return_value=_live_response(200, _wardrobe(["46.0", "39.99"]))))
+    stats = fast.fetch_vinted_closet(session, 7, {"Authorization": "x"})
+    assert [title for _id, title in stats["closet"]] == ["Item 0", "Item 1"]
+    assert session.get.call_args.kwargs["headers"] == {"Authorization": "x"}
+
+
+def test_closet_refused_or_crashed_is_no_closet():
+    refused = mock.Mock(get=mock.Mock(return_value=_live_response(403, {})))
+    assert fast.fetch_vinted_closet(refused, 7) == {}
+    crashed = mock.Mock(get=mock.Mock(side_effect=RuntimeError("curl")))
+    assert fast.fetch_vinted_closet(crashed, 7) == {}

@@ -1844,7 +1844,7 @@ def fetch_vinted_seller_stats(user_id):
 VINTED_WARDROBE_URL = "https://www.vinted.com/api/v2/wardrobe/{}/items"
 
 
-def fetch_vinted_closet(session, user_id):
+def fetch_vinted_closet(session, user_id, headers=None):
     """Closet stats from the wardrobe API, or {} on any failure.
 
     12-18: the public member page stopped carrying closet items (last
@@ -1857,14 +1857,16 @@ def fetch_vinted_closet(session, user_id):
         resp = session.get(
             VINTED_WARDROBE_URL.format(int(user_id)),
             params={"page": 1, "per_page": 48, "order": "newest_first"},
-            headers=marketplaces._vinted_catalog_headers(),
+            headers=headers or marketplaces._vinted_catalog_headers(),
             timeout=10,
         )
-        status = resp.status_code
+        # 12-25: the live session answers with .status, not .status_code; every
+        # closet read failed on that from 12-18, so closet scam checks saw nothing.
+        status = _response_status(resp)
         if status == 200:
             items = resp.json().get("items")
-    except (requests.exceptions.RequestException, TypeError, ValueError, AttributeError):
-        pass
+    except Exception as exc:  # the live session raises curl errors, not requests ones
+        status = f"{status} {type(exc).__name__}"
     logger.info(
         "vinted-fast closet api: status=%s items=%s", status, "-" if items is None else len(items)
     )
@@ -5305,6 +5307,7 @@ class VintedFastLane:
         self.clock = clock
         self.sleeper = sleeper
         self.session = None
+        self._closet_headers = None  # headers are kept per thread; workers read closets
         self.backoff_streak = 0
         self.ai_calls = 0
         self.strong_look_calls = 0
@@ -7125,6 +7128,7 @@ class VintedFastLane:
             # let the next slot fire at once (a tight homepage loop in a block).
             self._reserve_request()
             self.session = marketplaces._get_vinted_session()
+            self._closet_headers = dict(marketplaces._vinted_catalog_headers())
         if self.session is None:
             return self._bootstrap_refused(), None
         params = [("brand_ids[]", brand_id) for brand_id in feed["brand_ids"]]
@@ -7284,7 +7288,9 @@ class VintedFastLane:
         if self.session is not None and "feedback_count" in stats and "closet" not in stats:
             self._reserve_request()
             self.stats["requests"] += 1
-            stats.update(fetch_vinted_closet(self.session, (item.get("user") or {}).get("id")))
+            stats.update(fetch_vinted_closet(
+                self.session, (item.get("user") or {}).get("id"), getattr(self, "_closet_headers", None)
+            ))
         else:
             # 12-20: no closet read in 2 days of runs; say which condition stopped it.
             logger.info(
@@ -7552,6 +7558,7 @@ class VintedFastLane:
             # let the next slot fire at once (a tight homepage loop in a block).
             self._reserve_request()
             self.session = marketplaces._get_vinted_session()
+            self._closet_headers = dict(marketplaces._vinted_catalog_headers())
         if self.session is None:
             return self._bootstrap_refused(), None
         positive_query = marketplaces.split_query_exclusions(
