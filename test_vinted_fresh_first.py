@@ -29,13 +29,13 @@ def test_fresh_listing_jumps_queued_old_rows(tmp_path):
         if len(polls) == 2:
             first_started.wait(2)
             return 200, [_row("99")]
-        if len(polls) == 3:
-            fresh_queued.set()  # the second poll's row is in the queue by now
         time.sleep(0.01)
         return 200, []
 
     def check(_conn, _main, item, _search, _stop):
         order.append(item["id"])
+        if item["id"] == "99":
+            fresh_queued.set()  # judged while the old row "11" is still being checked
         first_started.set()
         fresh_queued.wait(2)
 

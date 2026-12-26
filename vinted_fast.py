@@ -22,6 +22,7 @@ from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -36,6 +37,7 @@ import platforms as marketplaces
 
 VINTED_FAST_POLL_SECONDS = float(engine._CONFIG.get("VINTED_FAST_POLL_SECONDS", 4))
 VINTED_FAST_PAGE_SIZE = 24
+VINTED_FRESH_WORKERS = 2  # new listings checked at once, never behind an old row; same request floor
 # Combined feeds replace the one-search-per-tick rotation (38 searches x 4s =
 # every search refreshed only every ~2.5 min). One request watches every
 # luxury brand: the JSON search with attribute_ids[brand] (Vinted renamed the
@@ -137,7 +139,7 @@ VINTED_STRONG_LOOK_MAX_PHOTOS = 8
 # Audit 11-03: the golf 35 s timeout, tried up to three times plus a 30 s
 # OpenRouter backup, made the $30 Loro Piana alert land 116 s after detection.
 VINTED_STRONG_VISION_TIMEOUT_SECONDS = float(
-    engine._CONFIG.get("VINTED_STRONG_VISION_TIMEOUT_SECONDS", 15)
+    engine._CONFIG.get("VINTED_STRONG_VISION_TIMEOUT_SECONDS", 6)  # 146 of 146 answered within 5.0 s
 )
 # Owner 11-10: a failed free Gemini try (429/503/timeout) used to cost 15 s,
 # then a second Gemini model, then a 3 s pause and a third try before the paid
@@ -846,7 +848,8 @@ VINTED_PRESCREEN_URL = "https://openrouter.ai/api/v1/chat/completions"
 VINTED_PHOTO_OPENROUTER_MODEL = str(
     engine._CONFIG.get("VINTED_PHOTO_OPENROUTER_MODEL", "google/gemini-2.5-flash-lite")
 )
-VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS = 8
+VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS = 5  # logs Nov 11 to Dec 25: 5,197 of 5,225 within 5 s
+VINTED_PHOTO_BACKUP_TIMEOUT_SECONDS = 8  # the free backup is slower
 # Last-resort strong look when Google rate-limits (429) both Gemini models.
 # 12-01: OpenRouter retired gemini-2.5-flash. Model bench (26 live listings,
 # audit/modelbench): 3.5-flash-lite agreed 92% with 3.8-flash at p50 1.4 s vs
@@ -2950,7 +2953,7 @@ def _plain_skip(result):
 _IMAGE_CACHE = {}
 # A prewarm stuck in flight must not freeze the lane (11-18 hang audit): give
 # up on it and download directly, which has its own request timeout.
-VINTED_IMAGE_WAIT_SECONDS = 15
+VINTED_IMAGE_WAIT_SECONDS = 4
 _engine_download_listing_image = engine._download_listing_image
 
 
@@ -5355,11 +5358,13 @@ class VintedFastLane:
         self._last_brand_poll = None
         self._peek_ctx = None
         self._pending_block = None
-        # One verdict pipeline at a time preserves AI caps and listing order.
+        # Old rows one at a time; fresh rows VINTED_FRESH_WORKERS at once (12-25). Two copies of
+        # one listing still go one after the other, or the relist and scam-batch rules miss them.
         # The poll thread can still fetch feeds while that pipeline waits on AI.
-        self._pipeline_pool = None
+        self._pipeline_pool = self._fresh_pool = None
+        self._twin_locks = {}  # title and price -> lock
         self._pipeline_futures = []
-        # Verdicts waiting for that one worker. Fresh listings go before old rows
+        # Verdicts waiting for a worker. Fresh listings go before old rows
         # (price cuts, shelf rechecks): 12-24 a shelf read held it for up to 17 s.
         self._fresh_jobs, self._old_jobs = deque(), deque()
         self._claimed_items = set()
@@ -5829,7 +5834,7 @@ class VintedFastLane:
             return result
         return engine._call_photo_check(
             prepared["prompt"], prepared["images"],
-            timeout=VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS, hard_stop=hard_stop,
+            timeout=VINTED_PHOTO_BACKUP_TIMEOUT_SECONDS, hard_stop=hard_stop,
         )
 
     def _openrouter_strong_look(self, prompt, images, hard_stop, model=None, limit=None,
@@ -6398,7 +6403,9 @@ class VintedFastLane:
             )), *_owner_notes(result)],
             small=alert_text.small_print(result, listing))
         logger.info("vinted-fast instant alert: $%g %s %s", price, brand, _item_hash(listing.get("itemId")))
-        self._ntfy(
+        # On the feed loop a hung ntfy held every feed for up to 11 s.
+        on_loop = threading.current_thread() is self._poll_thread
+        (partial(_in_background, self._ntfy) if on_loop else self._ntfy)(
             _ping_name(result, price),
             message, "5", "zap",
             listing.get("itemWebUrl"), (listing.get("image") or {}).get("imageUrl"),
@@ -7293,9 +7300,13 @@ class VintedFastLane:
             self._respect_interval()
             self._last_request_started = self.clock()
 
-    def _next_queued_item(self):
+    def _next_queued_item(self, jobs):
         """One submit per queued row, so each run takes exactly one job."""
-        self._process_queued_item(*(self._fresh_jobs or self._old_jobs).popleft())
+        item, target, deadline = jobs.popleft()
+        listing = marketplaces._vinted_item_to_listing(item)
+        twin = _relist_key(item, listing)[0] if listing else _raw_vinted_item_id(item)
+        with self._twin_locks.setdefault(twin, threading.Lock()):
+            self._process_queued_item(item, target, deadline)
 
     def _process_queued_item(self, item, target, deadline):
         # SQLite connections belong to the thread that created them.
@@ -8555,6 +8566,7 @@ class VintedFastLane:
         self._poll_thread = threading.current_thread()
         if not self.dry_run:
             self._pipeline_pool = ThreadPoolExecutor(1, thread_name_prefix="vinted-item")
+            self._fresh_pool = ThreadPoolExecutor(VINTED_FRESH_WORKERS, thread_name_prefix="vinted-fresh")
         logger.info(
             "vinted-fast starting: searches=%s run_seconds=%.0f dry_run=%s",
             len(self.searches), self.run_seconds, self.dry_run,
@@ -8696,11 +8708,12 @@ class VintedFastLane:
                                 break  # the loop top backs off once, cursor restored
                         self._claimed_items.add(item_key)
                         self._retry_due.discard(item_key)
-                        jobs = self._old_jobs if item_key in old_keys else self._fresh_jobs
+                        pool, jobs = ((self._pipeline_pool, self._old_jobs) if item_key in old_keys
+                                      else (self._fresh_pool, self._fresh_jobs))
                         jobs.append((item, target, deadline))
                         try:
                             self._pipeline_futures.append(
-                                self._pipeline_pool.submit(self._next_queued_item)
+                                pool.submit(partial(self._next_queued_item, jobs))
                             )
                         except BaseException:
                             jobs.pop()
@@ -8715,6 +8728,7 @@ class VintedFastLane:
         finally:
             if self._pipeline_pool is not None:
                 self._pipeline_pool.shutdown(wait=True)
+                self._fresh_pool.shutdown(wait=True)
                 self._drain_pipelines(wait=True)
                 if self._pending_block is not None:
                     totals["backoffs"] += 1

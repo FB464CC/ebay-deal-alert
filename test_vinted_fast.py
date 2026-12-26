@@ -2538,7 +2538,7 @@ def test_first_photo_check_goes_to_paid_flash_lite_then_free_backup(tmp_path, mo
     ):
         assert lane._first_photo_check({}, "knitwear", None, "q") == {"ok": 1}
     free.assert_called_once_with(
-        "p", prepared["images"], timeout=fast.VINTED_PHOTO_OPENROUTER_TIMEOUT_SECONDS, hard_stop=None,
+        "p", prepared["images"], timeout=fast.VINTED_PHOTO_BACKUP_TIMEOUT_SECONDS, hard_stop=None,
     )
 
 
@@ -4643,6 +4643,7 @@ def test_poll_batch_runs_the_likeliest_steal_first(tmp_path):
         rows.append(row)
     done = []
     with (
+        mock.patch.object(fast, "VINTED_FRESH_WORKERS", 1),  # order needs one worker
         mock.patch.object(lane, "_catalog_request", return_value=(200, rows)),
         mock.patch.object(lane, "_instant_prepass"),
         mock.patch.object(lane, "_peek_brand_feed"),
