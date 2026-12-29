@@ -1605,6 +1605,9 @@ def _fits_size_list(search, listing, category):
         bool(_pants_waist_fits(listing))
         or bool(_SUIT_CHEST_FIT.fullmatch(str(listing.get("size") or "").strip()))
         or _xxl_megasteal(listing)
+        # Owner 12-29: a long-sleeve polo is a sweater, so XL fits even on an M/L polo search.
+        or (str(listing.get("size") or "").strip().upper() == "XL"
+            and _says_polo(listing.get("title")) and _long_sleeve_polo(str(listing.get("title") or "")))
         # Audit 12-22: a "16.5 in" size box is his collar; no letter list names it.
         or (_collar_size(listing) == 16.5 and bool(_DRESS_SHIRT.search(str(listing.get("title") or ""))))
     )
@@ -1892,6 +1895,7 @@ def fetch_vinted_closet(session, user_id, headers=None):
 # coats, XS to XL, every one at exactly $65.14, 0 reviews. A real closet is
 # never priced flat. Loud note only (0-review alone never blocks).
 VINTED_FLAT_CLOSET_MIN = 4
+VINTED_PRICE_RING_ACCOUNTS = 3  # days-old accounts on one luxury brand at one exact price, this run
 # Owner 12-18: charlesgarret (0 reviews, banned by Vinted 12-18) had 5 of 7
 # items at $46 beside $39.99 and $45 when the Loro Piana alert went out; an
 # all-identical rule missed it. Two thirds on one price is enough for the note.
@@ -2206,7 +2210,7 @@ def _says_polo(text):
     return bool(_VINTED_POLO.search(_POLO_BRAND.sub(" ", str(text or ""))))
 
 
-_LONG_SLEEVE = re.compile(r"\blong[\s-]*sleeved?s?\b|\bl/s\b", re.IGNORECASE)
+_LONG_SLEEVE = re.compile(r"\blong[\s-]*sleeved?s?\b|\bl/?s\b", re.IGNORECASE)
 _SHORT_SLEEVE = re.compile(r"\bshort[\s-]*sleeved?s?\b|\bs/s\b", re.IGNORECASE)
 
 
@@ -2400,7 +2404,7 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
     if not lp_cloth_coat and not engine.brand_in(title.casefold(), houses) and _VINTED_MILL_CLOTH_TITLE.search(title):
         return "another maker using Loro Piana/Zegna fabric, not the house itself"
-    if _xl_polo_title(title, sized):
+    if _xl_polo_title(title, sized) and not _long_sleeve_polo(f"{title} {listing.get('description') or ''}"):
         return "XL polo (owner wears M/L polos)"
     if (brand_key == "hickey freeman" and not _LANE_COAT_WORD.search(title)  # coats: 12-21
             and not _house_coat_title(title)):
@@ -2479,7 +2483,8 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, c
         and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
         and not _long_sleeve_polo(f"{listing.get('title') or ''} {summary}")
     ):
-        if not _SHORT_SLEEVE.search(f"{listing.get('title') or ''} {summary}"):
+        sleeves = f"{listing.get('title') or ''} {summary}"
+        if not _SHORT_SLEEVE.search(sleeves) or _LONG_SLEEVE.search(sleeves):
             return _XL_POLO_SLEEVES_UNKNOWN
         return "AI photos show an XL polo (owner wears M/L polos)"
     # Owner 12-03 (sweep rec #14): the XL dress-shirt rule read title words only.
@@ -5334,6 +5339,7 @@ class VintedFastLane:
         self._newest_user_id = 0
         self._user_rows_seen = 0
         self._user_ids_seen = set()
+        self._new_account_prices = {}  # (luxury brand, price) -> days-old accounts listing at it
         self._alerted_item_ids = set()
         self._offered_ids = set()  # of those, the ones he only got an offer ping for
         self.prescreen_calls = 0
@@ -6395,7 +6401,7 @@ class VintedFastLane:
             return False
         result["vinted_instant_alerted"] = True
         self._instant_pinged.add(listing.get("itemId"))
-        fresh = alert_text.seller_catch(_fresh_account_note(
+        fresh = result.get("vinted_price_ring") or alert_text.seller_catch(_fresh_account_note(
             result.get("vinted_user_id"), self._newest_user_id, self._user_rows_seen
         ))
         # Shipping cost already carries the buyer fee; the owner's all-in adds 8% tax.
@@ -6675,6 +6681,7 @@ class VintedFastLane:
                 "listing": listing,
                 "item_price": float((listing.get("price") or {}).get("value") or 0),
                 "vinted_user_id": (item.get("user") or {}).get("id"),  # 12-29: without it the ping never said the account is days old
+                "vinted_price_ring": self._price_ring_note(item),
             }
             _vinted_brand_and_floor(result)
             if _menswear_shape_reason(listing, result.get("vinted_brand_key"), category):
@@ -7031,7 +7038,7 @@ class VintedFastLane:
                 self._followed_up.add(listing.get("itemId"))
                 self._ntfy(
                     _ping_name(result, result.get("item_price")),
-                    self._followup_numbers(result, "XL polo: good if long sleeve, skip if short. Your call"),
+                    self._followup_numbers(result, "XL polo: good if long sleeve, skip if short. Not checked for fakes: your call"),
                     "3", "warning", listing.get("itemWebUrl"),
                     item_id=listing.get("itemId"), silent_mirror=True,
                 )
@@ -8077,6 +8084,32 @@ class VintedFastLane:
             self._user_ids_seen.add(user_id)
             self._newest_user_id = max(self._newest_user_id, user_id)
         self._user_rows_seen = len(self._user_ids_seen)
+        for item in items:
+            key, user_id = self._price_ring_key(item)
+            if key and user_id <= self._newest_user_id and _fresh_account_note(user_id, self._newest_user_id, self._user_rows_seen):
+                self._new_account_prices.setdefault(key, set()).add(user_id)
+
+    @staticmethod
+    def _price_ring_key(item):
+        """(luxury brand, price) and seller id of a catalog row; (None, None) for the rest."""
+        user_id = (item.get("user") or {}).get("id") if isinstance(item, dict) else None
+        if not str(user_id or "").isdigit():
+            return None, None
+        price = marketplaces._to_float((item.get("price") or {}).get("amount"))
+        named = {"listing": {"title": f"{item.get('brand_title') or ''} {item.get('title') or ''}"}}
+        brand, floor = _vinted_brand_and_floor(named)
+        if not price or named.get("vinted_brand_key") is None or floor < VINTED_INSTANT_MIN_FLOOR:
+            return None, None  # new sellers price ordinary polos at $20 too
+        return (named["vinted_brand_key"], price), int(user_id)
+
+    def _price_ring_note(self, item):
+        """Owner 12-29: "same exact price" is the tell. The $50 Loro Piana sellers that day had one
+        listing each, so their own closets showed nothing; the match is across accounts."""
+        key, user_id = self._price_ring_key(item)
+        accounts = self._new_account_prices.get(key, set()) if key else set()
+        if user_id not in accounts or len(accounts) < VINTED_PRICE_RING_ACCOUNTS:
+            return ""
+        return f"SCAM RISK: {len(accounts)} brand-new accounts listed {key[0].title()} at ${key[1]:g}"
 
     def _process_item(self, conn, main_conn, item, search, hard_stop):
         cheap = self._cheap_result(conn, main_conn, item, search)
@@ -8256,7 +8289,8 @@ class VintedFastLane:
                     f"({stats['feedback_count']:g} reviews)"
                     if stats["feedback_count"] else "new, 0 reviews"
                 )
-                result["vinted_seller_note"] = _stale_new_seller_note(
+                result["vinted_price_ring"] = self._price_ring_note(item)  # every later ping keeps it
+                result["vinted_seller_note"] = result["vinted_price_ring"] or _stale_new_seller_note(
                     stats, getattr(self, "_listed_age_m", {}).get(item_id)
                 ) or _flat_price_closet_note(stats) or result["vinted_seller_note"]
                 fresh = _fresh_account_note(
@@ -8313,6 +8347,8 @@ class VintedFastLane:
                     stats, (item.get("user") or {}).get("id"), self._newest_user_id,
                     self._user_rows_seen, item_price, category,
                 )
+                if seller_reason:
+                    seller_reason = self._price_ring_note(item) or seller_reason
             if seller_reason:
                 self._finish(
                     conn, result, item_id, fingerprint, total_price, seller_reason

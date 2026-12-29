@@ -4890,3 +4890,79 @@ def test_xl_long_sleeve_polo_is_wanted_short_sleeve_is_not(tmp_path):
             lane._finish(conn, result, result["listing"]["itemId"], "f", 20, reason)
         conn.close()
         assert ("SKIP" in ntfy.call_args.args[0]) is skip
+
+
+def test_same_price_across_new_accounts_is_named_in_the_ping(tmp_path, monkeypatch):
+    # 12-29: about a dozen Loro Piana pieces at exactly $50 in 2.5 hours, one listing per account.
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "test-topic")
+    newest, day = 3_233_720_000, fast.VINTED_ACCOUNT_IDS_PER_DAY
+
+    def ping(rows, target=-1):
+        lane = _lane(tmp_path)
+        lane._user_ids_seen = set(range(500))
+        lane._newest_user_id = newest
+        items = []
+        for n, (brand, price, user) in enumerate(rows):
+            item = _raw_item(f"lp-{n}")
+            item.update(title=f"{brand} cashmere quarter zip sweater", price={"amount": price})
+            item["user"] = {"id": user, "login": f"u{user}"}
+            items.append(item)
+        lane._note_sellers(items)
+        return lane._price_ring_note(items[target]), items[target], lane
+
+    ring = [("Loro Piana", "50", newest - n) for n in range(3)]
+    note, item, lane = ping(ring)
+    assert note == "SCAM RISK: 3 brand-new accounts listed Loro Piana at $50"
+    conn = engine.init_db(lane.seen_db_path)
+    with mock.patch.object(lane, "_ntfy") as ntfy:
+        lane._instant_prepass(conn, None, [item], "search", {"id": "s", "query": "loro piana", "category": "knitwear"})
+    conn.close()
+    assert note in ntfy.call_args.args[1]
+    assert ping(ring[:2])[0] == ""  # two could be chance
+    assert ping([("Loro Piana", p, newest - n) for n, p in enumerate(("50", "47", "62"))])[0] == ""
+    assert ping([("Loro Piana", "50", newest)] * 3)[0] == ""  # one seller
+    assert ping([("Loro Piana", "50", newest - 60 * day - n) for n in range(3)])[0] == ""  # old accounts
+    assert ping([("Peter Millar", "20", newest - n) for n in range(5)])[0] == ""  # everyday price point
+    assert ping(ring + [("Loro Piana", "50", newest - 60 * day)])[0] == ""  # an old account at that price
+
+
+def test_review_1229_ring_line_survives_and_sleeve_gaps():
+    ring = "SCAM RISK: 3 brand-new accounts listed Loro Piana at $50"
+    assert fast.alert_text.seller_catch(ring + ", account only ~0 days old") == ring
+    assert fast.alert_text.seller_catch(ring.replace("$50", "$49.99")) == ring.replace("$50", "$49.99")
+    assert ring in fast.alert_text.catches({"vinted_seller_note": ring}) if hasattr(fast.alert_text, "catches") else True
+    pm = {"size": ["M", "L"]}
+    for title, size, fits in (("Peter Millar long sleeve polo", "XL", True), ("Peter Millar polo", "XL", False),
+                              ("Peter Millar short sleeve polo", "XL", False), ("Peter Millar long sleeve polo", "XXL", False)):
+        assert fast._fits_size_list(pm, {"title": title, "size": size}, "golf") is fits, (title, size)
+    assert not fast._xl_polo_title("Zegna LS polo", "XL")
+
+    def shape(description):
+        return fast._menswear_shape_reason(
+            {"title": "Loro Piana polo", "size": "XL", "description": description}, "loro piana", "knitwear")
+    assert shape("Long sleeve knit") is None and "XL polo" in shape("Navy")
+    assert fast._ai_lone_tailoring_reason(
+        "Navy polo, long-sleeve or short-sleeve unclear", "knitwear", {"title": "Loro Piana", "size": "XL"},
+        "loro piana") == fast._XL_POLO_SLEEVES_UNKNOWN
+
+
+def test_ring_line_reaches_the_followup_and_the_second_instant_path(tmp_path):
+    ring = "SCAM RISK: 3 brand-new accounts listed Loro Piana at $46"
+    lane = _lane(tmp_path)
+    conn = engine.init_db(lane.seen_db_path)
+    listing, result = _apparel_listing_result("Loro Piana cashmere sweater", 46, "knitwear", "loro piana", search_id="s")
+    seen = {}
+    with (
+        mock.patch.object(lane, "_cheap_result", return_value=(listing, result, None)),
+        mock.patch.object(lane, "_price_ring_note", return_value=ring),
+        mock.patch.object(fast, "fetch_vinted_seller_stats", return_value={"_http_status": 200, "feedback_count": 0}),
+        mock.patch.object(lane, "_run_vinted_prescreen", return_value=None),
+        mock.patch.object(lane, "_maybe_instant_alert", side_effect=lambda r, c: seen.update(r)),
+        mock.patch.object(lane, "_finish"),
+    ):
+        lane._process_item(conn, None, {"id": "1", "user": {"id": 7}}, {"query": "loro piana", "id": "s"}, None)
+    conn.close()
+    assert seen["vinted_price_ring"] == ring and seen["vinted_seller_note"].startswith(ring)
+    seen["estimated_resale_value"] = 300
+    assert ring in lane._followup_numbers(seen, "Couldn't check the photos: your call")
+    assert ring in fast.alert_text.catches(seen)

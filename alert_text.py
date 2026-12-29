@@ -142,6 +142,9 @@ def seller_catch(note):
     note = str(note or "")
     young = re.search(r"account only ~(\d+) days? old", note)
     if note.startswith("SCAM"):
+        ring = re.match(r"SCAM RISK: \d+ brand-new accounts listed .+? at \$\d[\d.]*", note)
+        if ring:
+            return ring[0]
         same = re.search(r"((?:all )?\d+(?: of \d+)?) closet items priced (\$[\d.]+)", note)
         stale = re.search(r"listing was made (~\d+ days)", note)
         why = f"{same[1]} of their items cost {money(same[2][1:])}" if same else (
