@@ -6300,17 +6300,8 @@ class VintedFastLane:
             return False  # an old row: he may have had its FAST ping already, and the full check still alerts
         if _VINTED_SUIT.search(title) and _suit_size_unstated(listing):
             return False  # only the label photo can size it, and this ping goes out unchecked
-        # Review 11-23: this ping fires before the seller lookup, so the
-        # never-ship scam shape ($50+ from a days-old account) is cut here on
-        # the id alone; an honest new seller still gets the checked alert.
-        age_days = _account_age_days(
-            result.get("vinted_user_id"), self._newest_user_id, self._user_rows_seen
-        )
-        if (
-            age_days is not None and age_days <= VINTED_FRESH_ACCOUNT_DAYS
-            and price is not None and price >= VINTED_FRESH_ACCOUNT_MIN_PRICE
-        ):
-            return False
+        # Owner 12-29: "what if a genuine steal comes from new account $50+?" A days-old account is no
+        # longer held here: the ping goes out with its age on it ("fresh" below), and he decides.
         pm_top = (
             result.get("vinted_brand_key") == "peter millar"
             # The brand tag alone is seller-picked: a Greg Norman shirt
@@ -6683,7 +6674,7 @@ class VintedFastLane:
             result = {
                 "listing": listing,
                 "item_price": float((listing.get("price") or {}).get("value") or 0),
-                "vinted_user_id": (item.get("user") or {}).get("id"),  # 12-29: without it the days-old-account cut never ran here
+                "vinted_user_id": (item.get("user") or {}).get("id"),  # 12-29: without it the ping never said the account is days old
             }
             _vinted_brand_and_floor(result)
             if _menswear_shape_reason(listing, result.get("vinted_brand_key"), category):
