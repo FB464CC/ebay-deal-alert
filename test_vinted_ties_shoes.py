@@ -98,5 +98,6 @@ def test_allen_edmonds_used_pairs_reject_before_ai(tmp_path):
     conn.close()
     # Other shoe searches keep taking used pairs.
     others = [s for s in engine.SAVED_SEARCHES
-              if s.get("category") == "footwear" and s.get("enabled") and s.get("new_only")]
+              if s.get("category") == "footwear" and s.get("enabled") and s.get("new_only")
+              and not s["id"].endswith("-sandals")]
     assert [s["id"] for s in others] == ["vinted-allen-edmonds-shoes"]

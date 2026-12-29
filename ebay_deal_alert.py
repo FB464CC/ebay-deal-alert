@@ -8633,6 +8633,7 @@ def check_photos_with_gemini(
         "\"fabric_from_tag\": string|null, \"fabric_confidence\": string|null, "
         "\"liquidity\": string}. "
         "For a polo or other shirt, summary must say long-sleeve or short-sleeve. "
+        "For sandals, a dark, crushed or cracked footbed is heavy wear, not normal use. "
         "Reason from visible_brand_evidence and pricing_basis to the price estimate. "
         "Only report a material if you can read it directly off a visible tag/label "
         "in the photos - do NOT guess material from fabric texture, sheen, or drape "

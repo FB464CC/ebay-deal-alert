@@ -1525,6 +1525,20 @@ def _steal_only_size_reason(result, search):
     return f"size {'/'.join(steal_sizes)} only fits sometimes: Steal only"
 
 
+# Owner 12-29: "real steal alerts" for luxury slides and sandals, US 12 / EU 45-46.
+# (used, retail) from eBay sold men's sandals read 12-29, set low: Hermes used n=78
+# quarter $260 median $300; Loro Piana n=9 median $262; Cucinelli n=6 median $101;
+# Tod's n=5 $45-254; Birkenstock 1774 n=9 quarter $160; leather/suede Arizona used n=51
+# median $45, so that search takes new pairs only ($155 retail). Zegna (The RealReal
+# asked $276-419 on two sold pairs) and Santoni (two new, $275-359) are thin: set low.
+_SANDAL_VALUES = {
+    "vinted-hermes-sandals": (260, 950), "vinted-loro-piana-sandals": (250, 950),
+    "vinted-brunello-cucinelli-sandals": (100, 850), "vinted-zegna-sandals": (130, 890),
+    "vinted-santoni-sandals": (130, 800), "vinted-tods-sandals": (80, 600),
+    "vinted-birkenstock-1774-sandals": (150, 490), "vinted-birkenstock-sandals": (90, 155),
+}
+
+
 def _wanted_shoes(search, category):
     """Owner 11-24: shoes stay off except the sneaker searches he named (Zegna
     Triple Stitch, Loro Piana Summer/Open Walk, Common Projects, Cucinelli
@@ -3154,6 +3168,8 @@ def _relist_key(item, listing):
 _ROUTE_SYNONYMS = {
     "shoe": {"loafer", "sneaker", "boot", "oxford", "derby", "derbie", "moccasin",
              "driver", "trainer", "monk", "brogue", "chukka", "espadrille", "walk"},
+    # Owner 12-29: luxury slides/sandals. "Arizona" and the Hermes models name no garment.
+    "sandal": {"slide", "izmir", "chypre", "arizona"},
     "sweater": {"jumper", "cardigan", "crewneck", "crew", "pullover", "turtleneck"},
     "quarter": {"half", "qtr", "qzip"},
 }
@@ -4166,6 +4182,8 @@ def _knit_top_title(title):
 
 
 def _price_table_row(result, summary=""):
+    if result.get("search_id") in _SANDAL_VALUES:
+        return _SANDAL_VALUES[result["search_id"]]
     row = _price_table_base_row(result, summary)
     if _lane_kind(result.get("search_id")):
         return row
@@ -7264,6 +7282,10 @@ class VintedFastLane:
             if search.get("id") in _WATCH_TITLE_SEARCHES and not (
                     _LOOKS_LIKE_WATCH.search(title) or _MAKER_WATCH_WORDS.search(title)):
                 continue
+            # The "hermes sandals" feed also returns ties; a plain Arizona is no 1774.
+            if search.get("id") in _SANDAL_VALUES and (
+                    "1774" if "1774" in search["id"] else "sandal") not in title_words:
+                continue
             positive, excluded = marketplaces.split_query_exclusions(search.get("query", ""))
             query_words = _words(positive)
             if not source_words & set(query_words):
@@ -8158,8 +8180,9 @@ class VintedFastLane:
 
         category = result["category"]
         # Hermes-tie rule: strict categories, plus the faked houses in the 12-15 lanes.
+        # Owner 12-29: Hermes and Birkenstock sandals are widely faked, so they are strict too.
         strict = category in VINTED_STRICT_SELLER_CATEGORIES or _lane_strict_seller(
-            search.get("id"), listing.get("title"))
+            search.get("id"), listing.get("title")) or bool(search.get("strict_seller"))
         gap_coat = _is_gap_coat(result)
         if _coat_too_dear(result):
             self._finish(conn, result, item_id, fingerprint, total_price, (

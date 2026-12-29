@@ -1540,6 +1540,201 @@
       "category": "golf"
     },
     {
+      "query": "hermes sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 180,
+      "enabled": true,
+      "steal_only": true,
+      "strict_seller": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-hermes-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "loro piana sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 170,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-loro-piana-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "brunello cucinelli sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 80,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-brunello-cucinelli-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "zegna sandal -\"z zegna\" -\"zegna sport\" -zzegna -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 90,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-zegna-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "santoni sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 90,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-santoni-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "tod sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 60,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-tods-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "birkenstock 1774 -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 110,
+      "enabled": true,
+      "steal_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-birkenstock-1774-sandals",
+      "category": "footwear"
+    },
+    {
+      "query": "birkenstock sandal -1774 -birkibuc -\"birko-flor\" -\"birko flor\" -birkoflor -essentials -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "size": [
+        "12",
+        "12.5"
+      ],
+      "size_equivalents": [
+        "11",
+        "45",
+        "45.5",
+        "46"
+      ],
+      "max_price": 65,
+      "enabled": true,
+      "steal_only": true,
+      "strict_seller": true,
+      "new_only": true,
+      "profile": "fast",
+      "platforms": [
+        "vinted"
+      ],
+      "ebay": false,
+      "category_id": "53120",
+      "id": "vinted-birkenstock-sandals",
+      "category": "footwear"
+    },
+    {
       "query": "loro piana shoe -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -women -womens -ladies -girls -kids -scarf",
       "size": [
         "12",
@@ -5234,6 +5429,8 @@
   "RUN_BUDGET_SECONDS": 390,
   "MAX_ALERTS_PER_RUN": 8,
   "MARKETPLACE_QUERY_STOPWORDS": [
+    "sandal",
+    "sandals",
     "sweater",
     "shirt",
     "jacket",
@@ -5365,6 +5562,10 @@
     {"query": "common projects", "max_price": 100, "background": true, "category": "backup"},
     {"query": "barbour", "max_price": 90, "background": true, "category": "backup"},
     {"query": "hermes tie", "max_price": 40},
+    {"query": "hermes sandals", "max_price": 180, "background": true, "category": "backup"},
+    {"query": "birkenstock arizona", "max_price": 110, "background": true, "category": "backup"},
+    {"query": "santoni sandals", "max_price": 90, "background": true, "category": "backup"},
+    {"query": "tods sandals", "max_price": 60, "background": true, "category": "backup"},
     {"query": "alden", "max_price": 200, "background": true, "category": "backup"},
     {"query": "allen edmonds", "max_price": 120, "background": true, "category": "backup"},
     {"query": "briefcase", "max_price": null, "slots": 5},
