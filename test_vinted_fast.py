@@ -4868,10 +4868,18 @@ def test_instant_prepass_holds_a_days_old_account_at_50(tmp_path, monkeypatch):
     post.assert_called_once()
 
 
-def test_xl_polo_after_a_fast_ping_is_his_call_not_a_skip(tmp_path):
-    # 12-29: $17 Loro Piana polo, XL: SKIP on size alone, sold while he held off.
-    for reason, skip in (("AI photos show an XL polo (owner wears M/L polos)", False),
-                         ("counterfeit indicators present or unresolved: label", True)):
+def test_xl_long_sleeve_polo_is_wanted_short_sleeve_is_not(tmp_path):
+    # Owner 12-29: "thats not a real polo, its like a sweater. i dont want XL shortsleeve polos of any kind"
+    def photos(summary, size="XL"):
+        return fast._ai_lone_tailoring_reason(
+            summary, "knitwear", {"title": "Loro Piana Men sweater", "size": size}, "loro piana")
+    assert photos("Navy long-sleeve polo with chambray collar") is None
+    assert "XL polo (" in photos("Navy short-sleeve polo")
+    assert photos("Navy polo") == fast._XL_POLO_SLEEVES_UNKNOWN
+    assert photos("Navy short-sleeve polo", "L") is None
+    for title, blocked in (("Zegna long sleeve polo", False), ("Zegna polo", True), ("Zegna short sleeve polo", True)):
+        assert fast._xl_polo_title(title, f"{title} XL") is blocked, title
+    for reason, skip in ((fast._XL_POLO_SLEEVES_UNKNOWN, False), (photos("Navy short-sleeve polo"), True)):
         lane = _lane(tmp_path)
         conn = engine.init_db(lane.seen_db_path)
         _listing, result = _apparel_listing_result("Loro Piana Men sweater", 17, "knitwear", "loro piana", search_id="s")
@@ -4880,8 +4888,4 @@ def test_xl_polo_after_a_fast_ping_is_his_call_not_a_skip(tmp_path):
         with mock.patch.object(lane, "_ntfy") as ntfy:
             lane._finish(conn, result, result["listing"]["itemId"], "f", 20, reason)
         conn.close()
-        ntfy.assert_called_once()
-        title, body = ntfy.call_args.args[:2]
-        assert ("SKIP" in title) is skip, title
-        assert ("your call" in body) is (not skip), body
-        assert result["verdict"] == "REJECTED"
+        assert ("SKIP" in ntfy.call_args.args[0]) is skip

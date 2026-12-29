@@ -8632,6 +8632,7 @@ def check_photos_with_gemini(
         "\"estimated_resale_value\": number|null, \"price_confidence\": string, "
         "\"fabric_from_tag\": string|null, \"fabric_confidence\": string|null, "
         "\"liquidity\": string}. "
+        "For a polo or other shirt, summary must say long-sleeve or short-sleeve. "
         "Reason from visible_brand_evidence and pricing_basis to the price estimate. "
         "Only report a material if you can read it directly off a visible tag/label "
         "in the photos - do NOT guess material from fabric texture, sheen, or drape "

@@ -2206,11 +2206,21 @@ def _says_polo(text):
     return bool(_VINTED_POLO.search(_POLO_BRAND.sub(" ", str(text or ""))))
 
 
+_LONG_SLEEVE = re.compile(r"\blong[\s-]*sleeved?s?\b|\bl/s\b", re.IGNORECASE)
+_SHORT_SLEEVE = re.compile(r"\bshort[\s-]*sleeved?s?\b|\bs/s\b", re.IGNORECASE)
+
+
+def _long_sleeve_polo(text):
+    """Owner 12-29: a long-sleeve polo wears like a sweater, so XL is fine; "i dont want XL
+    shortsleeve polos of any kind"."""
+    return bool(_LONG_SLEEVE.search(text)) and not _SHORT_SLEEVE.search(text)
+
+
 def _xl_polo_title(title, sized):
     """An XL polo. XL quarter-zips are wanted (owner 11-18), whatever else they're called."""
     if _QUARTER_ZIP.search(title) and not re.search(r"short[\s-]*sleeve", title, re.IGNORECASE):
         return False
-    return _says_polo(title) and bool(_VINTED_XL.search(sized))
+    return _says_polo(title) and bool(_VINTED_XL.search(sized)) and not _long_sleeve_polo(title)
 
 
 # Owner 11-11: "Daniel Cremieux 40R Brown Loro Piana Wool 3Btn Suit" pinged as
@@ -2433,6 +2443,9 @@ def _menswear_shape_reason(listing, brand_key, category=None, wanted_shoes=False
     return None
 
 
+_XL_POLO_SLEEVES_UNKNOWN = "AI photos show an XL polo, sleeve length not stated (owner wears M/L polos)"
+
+
 def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, coat_lane=False):
     """Shape rules re-checked against what the photos actually show."""
     summary = str(summary or "")
@@ -2464,7 +2477,10 @@ def _ai_lone_tailoring_reason(summary, category, listing=None, brand_key=None, c
         and _VINTED_XL.search(sized)
         # 11-17: an XL "Peter Millar Quarter Zip" (wanted in L-XL) read as a polo.
         and not _QUARTER_ZIP.search(str(listing.get("title") or ""))
+        and not _long_sleeve_polo(f"{listing.get('title') or ''} {summary}")
     ):
+        if not _SHORT_SLEEVE.search(f"{listing.get('title') or ''} {summary}"):
+            return _XL_POLO_SLEEVES_UNKNOWN
         return "AI photos show an XL polo (owner wears M/L polos)"
     # Owner 12-03 (sweep rec #14): the XL dress-shirt rule read title words only.
     if (
@@ -7018,13 +7034,13 @@ class VintedFastLane:
                     )
             elif verdict == "OFFER_ALERTED":
                 self._followed_up.add(listing.get("itemId"))  # the offer was already sent
-            elif not retry and "XL polo (owner wears M/L polos)" in str(result.get("reason") or ""):
-                # 12-29: a $17 Loro Piana (5 stars, 32 reviews) got SKIP for its size alone and sold while he
-                # held off. The FAST ping already said XL, so size is his call, never a SKIP.
+            elif not retry and result.get("reason") == _XL_POLO_SLEEVES_UNKNOWN:
+                # 12-29: a $17 long-sleeve Loro Piana (5 stars, 32 reviews) got SKIP as an XL polo and sold
+                # while he held off. When the photo check did not say which sleeves, he looks himself.
                 self._followed_up.add(listing.get("itemId"))
                 self._ntfy(
                     _ping_name(result, result.get("item_price")),
-                    self._followup_numbers(result, "XL polo, you wear M/L. Size is the only problem found: your call"),
+                    self._followup_numbers(result, "XL polo: good if long sleeve, skip if short. Your call"),
                     "3", "warning", listing.get("itemWebUrl"),
                     item_id=listing.get("itemId"), silent_mirror=True,
                 )
