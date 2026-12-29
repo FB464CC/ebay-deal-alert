@@ -4866,3 +4866,22 @@ def test_instant_prepass_holds_a_days_old_account_at_50(tmp_path, monkeypatch):
         lane._instant_prepass(conn, None, [old], "search", search)
     conn.close()
     post.assert_called_once()
+
+
+def test_xl_polo_after_a_fast_ping_is_his_call_not_a_skip(tmp_path):
+    # 12-29: $17 Loro Piana polo, XL: SKIP on size alone, sold while he held off.
+    for reason, skip in (("AI photos show an XL polo (owner wears M/L polos)", False),
+                         ("counterfeit indicators present or unresolved: label", True)):
+        lane = _lane(tmp_path)
+        conn = engine.init_db(lane.seen_db_path)
+        _listing, result = _apparel_listing_result("Loro Piana Men sweater", 17, "knitwear", "loro piana", search_id="s")
+        result["estimated_resale_value"] = 120
+        lane._instant_pinged.add(result["listing"]["itemId"])
+        with mock.patch.object(lane, "_ntfy") as ntfy:
+            lane._finish(conn, result, result["listing"]["itemId"], "f", 20, reason)
+        conn.close()
+        ntfy.assert_called_once()
+        title, body = ntfy.call_args.args[:2]
+        assert ("SKIP" in title) is skip, title
+        assert ("your call" in body) is (not skip), body
+        assert result["verdict"] == "REJECTED"

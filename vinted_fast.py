@@ -7018,6 +7018,16 @@ class VintedFastLane:
                     )
             elif verdict == "OFFER_ALERTED":
                 self._followed_up.add(listing.get("itemId"))  # the offer was already sent
+            elif not retry and "XL polo (owner wears M/L polos)" in str(result.get("reason") or ""):
+                # 12-29: a $17 Loro Piana (5 stars, 32 reviews) got SKIP for its size alone and sold while he
+                # held off. The FAST ping already said XL, so size is his call, never a SKIP.
+                self._followed_up.add(listing.get("itemId"))
+                self._ntfy(
+                    _ping_name(result, result.get("item_price")),
+                    self._followup_numbers(result, "XL polo, you wear M/L. Size is the only problem found: your call"),
+                    "3", "warning", listing.get("itemWebUrl"),
+                    item_id=listing.get("itemId"), silent_mirror=True,
+                )
             elif not retry:
                 self._followed_up.add(listing.get("itemId"))
                 self._ntfy(
