@@ -6667,6 +6667,7 @@ class VintedFastLane:
             result = {
                 "listing": listing,
                 "item_price": float((listing.get("price") or {}).get("value") or 0),
+                "vinted_user_id": (item.get("user") or {}).get("id"),  # 12-29: without it the days-old-account cut never ran here
             }
             _vinted_brand_and_floor(result)
             if _menswear_shape_reason(listing, result.get("vinted_brand_key"), category):

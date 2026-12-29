@@ -4846,3 +4846,23 @@ def test_flat_price_closet_of_zero_review_seller_is_scam_risk():
     assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 3)) is None
     # 12-18: two thirds on one price is enough; an even split stays quiet.
     assert fast._flat_price_closet_note(dict(stats, closet_prices=["65.14"] * 2 + ["20.00", "30.00"])) is None
+
+
+def test_instant_prepass_holds_a_days_old_account_at_50(tmp_path, monkeypatch):
+    # 12-29: two accounts hours old listed $50 Loro Piana knits 14 min apart; both pinged FAST, then SKIP.
+    monkeypatch.setattr(engine, "NTFY_TOPIC", "test-topic")
+    lane = _lane(tmp_path)
+    conn = engine.init_db(lane.seen_db_path)
+    newest = 3_233_720_000
+    lane._newest_user_id, lane._user_rows_seen = newest, 500
+    search = {"id": "s", "query": "loro piana", "category": "knitwear"}
+    fresh, old = _raw_item("lp-1"), _raw_item("lp-2")
+    for item, user in ((fresh, 3_233_715_096), (old, newest - 60 * fast.VINTED_ACCOUNT_IDS_PER_DAY)):
+        item.update(title="Loro Piana cashmere quarter zip sweater", price={"amount": "50"})
+        item["user"] = {"id": user, "login": f"u{user}"}
+    with mock.patch.object(fast.requests, "post") as post:
+        lane._instant_prepass(conn, None, [fresh], "search", search)
+        assert not post.called
+        lane._instant_prepass(conn, None, [old], "search", search)
+    conn.close()
+    post.assert_called_once()
