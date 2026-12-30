@@ -56,6 +56,7 @@ VINTED_BRAND_FEED_TAGS = frozenset({
     "barbour", "allen edmonds", "alden", "common projects", "maison margiela", "hermès",
     "seiko", "tissot", "hamilton", "longines",
     "citizen", "bulova", "movado", "wittnauer", "victorinox",  # 12-25
+    "santoni", "tod's",  # 12-29: slides
     # Coat shelf only (12-22).
     "barneys new york", "barneys originals", "aquascutum", "christian dior",
 })
@@ -1538,6 +1539,73 @@ _SANDAL_VALUES = {
     "vinted-birkenstock-1774-sandals": (150, 490), "vinted-birkenstock-sandals": (90, 155),
 }
 
+_LITERAL_SANDAL = re.compile(r"\b(?:sand[ae]ls?|sandles?|sandales)\b", re.I)
+_NOT_A_SANDAL = re.compile(
+    r"\b(?:sneakers?|trainers?|loafers?|boots?|driv(?:er|ing)s?|sweaters?|cardigans?|jumpers?|shirts?|polos?"
+    r"|trousers?|pants|jeans|shorts|jackets?|coats?|suits?|ties?|belts?|bags?|scarf|hats?|socks?|watch)\b", re.I)
+_SANDAL_WOMENS = re.compile(r"\b(?:wmns?|wom[ae]n'?s?|ladies|lady|female)\b", re.I)
+# "Rubber sole", "EVA outsole" are normal on a leather pair; a rubber slide is not wanted.
+_SANDAL_JUNK = re.compile(
+    r"\bpool\s+(?:slides?|sliders?|sandals?|shoes?)|\b(?:rubber|eva|plastic|foam|pvc)\s+(?:\w+\s+)?"
+    r"(?:slides?|sliders?|sandals?|slippers?|straps?|uppers?)|\b(?:all|full|entirely|made\s+of)[\s-]+(?:rubber|eva)\b"
+    r"|\b(?:is|are)\s+(?:\w+\s+)?rubber\b(?!\s*(?:out|mid)?-?\s*sole)"
+    r"|birko[\s-]?flor|birkibuc|\bvegan\b|faux\s+leather|synthetic\s+(?:leather|upper|straps?)|\bwater\s?proof", re.I)
+_SANDAL_TITLE_JUNK = re.compile(r"\brubber\b(?!\s*(?:out|mid)?-?\s*sole)|\beva\b(?!\s*(?:out|mid)?-?\s*sole)", re.I)
+_BIRK_BF = re.compile(r"\bBF\b")
+_SANDAL_WIDTH = re.compile(r"\bnarrow\b(?!\s*strap)|(?<!to )(?<!/)(?<!/ )\bwide\b(?!\s*strap)", re.I)
+_FOOTBED = re.compile(r"\b(?:foot\s?beds?|insoles?|cork)\b", re.I)
+_FOOTBED_WORN = re.compile(
+    r"\bdarken\w*|\b(?:is|are|very|looks?|visibly)\s+dark\b|\bdark\s+(?:foot\s?bed|insole|imprint|toe|patch|spot|stain|area)"
+    r"|crush|crack|crumbl|\bheav|worn\s+(?:out|down|through)", re.I)
+_FOOTBED_MARKED = re.compile(r"imprint|indent|compress|\bstain", re.I)  # fine only when called light
+_FOOTBED_FINE = re.compile(r"\b(?:no|not|without|free\s+of|barely|isn'?t)\b", re.I)
+
+
+def _sandal_junk_reason(search, listing):
+    """Rubber, synthetic, women's or odd-width sandals, from the seller's own words."""
+    if (search or {}).get("id") not in _SANDAL_VALUES:
+        return None
+    title, about = str(listing.get("title") or ""), str(listing.get("description") or "")
+    birk = "birkenstock" in search["id"] and _BIRK_BF.search(title)
+    hit = (_SANDAL_WOMENS.search(title) or _SANDAL_TITLE_JUNK.search(title) or _SANDAL_WIDTH.search(title)
+           or _SANDAL_JUNK.search(f"{title}. {about}") or birk)
+    return f"sandals: seller says '{hit.group(0)}'" if hit else None
+
+
+def _sandal_photo_reason(result, *notes):
+    """What the photos show: a rubber pair or a worn-out footbed (owner wants neither)."""
+    if result.get("search_id") not in _SANDAL_VALUES:
+        return None
+    text = ". ".join(str(note) for note in notes if note)
+    junk = _SANDAL_JUNK.search(text)
+    if junk:
+        return f"sandals: photos show '{junk.group(0)}'"
+    for clause in re.split(r"[.;]", text):
+        if _FOOTBED.search(clause) and not _FOOTBED_FINE.search(clause) and (
+                _FOOTBED_WORN.search(clause)
+                or _FOOTBED_MARKED.search(clause) and not _DAMAGE_LIGHT.search(clause)):
+            return f"sandals: worn footbed: {clause.strip()[:120]}"
+    return None
+
+
+def _sandal_size_fits(search, listing):
+    """The size box decides; a "12" in the description never does. No size box: the title must say it."""
+    title, field = str(listing.get("title") or ""), str(listing.get("size") or "")
+    uk = re.search(r"\bUK\s*(?:size\s*)?(\d{1,2}(?:\.5)?)\b|\b(\d{1,2}(?:\.5)?)\s*UK\b", title, re.I)
+    if uk and (uk.group(1) or uk.group(2)) not in {"10.5", "11", "11.5"}:
+        return False
+    us = _US_SHOE_SIZE.search(title)
+    if us and us.group(1) not in search["size"]:
+        return False
+    eu = {n for n in search["size_equivalents"] if float(n) >= 40}
+    numbers = re.findall(r"(?<![\d.])\d{1,2}(?:\.5)?(?![\d.])", field)
+    if not numbers:
+        return engine.listing_matches_size_filter(search, {"title": title, "size": ""})
+    if set(numbers) & (set(search["size"]) | eu):
+        return True
+    # Vinted files an Italian 46 under US 13.
+    return "13" in numbers and "46" in eu and not us and bool(re.search(r"(?<![\d.])46(?![\d.])", title))
+
 
 def _wanted_shoes(search, category):
     """Owner 11-24: shoes stay off except the sneaker searches he named (Zegna
@@ -1592,6 +1660,8 @@ _US_SHOE_SIZE = re.compile(r"\bUS\s*(?:men(?:'|’)?s\s*)?(\d{1,2}(?:\.5)?)\b", 
 def _fits_size_list(search, listing, category):
     """The search's size list, plus a fitting pants waist, suit chest
     ("42R") or XXL megasteal (letter-sized searches can't name them)."""
+    if search.get("id") in _SANDAL_VALUES:
+        return _sandal_size_fits(search, listing)
     # Audit 11-25: "Allen Edmonds ... US 11.5/ 10.5 UK" sent an offer alert; the
     # "UK" in the title made the 11.5 read as a UK size. A stated US size decides.
     stated_us = category == "footwear" and _US_SHOE_SIZE.search(str(listing.get("title") or ""))
@@ -3169,7 +3239,7 @@ _ROUTE_SYNONYMS = {
     "shoe": {"loafer", "sneaker", "boot", "oxford", "derby", "derbie", "moccasin",
              "driver", "trainer", "monk", "brogue", "chukka", "espadrille", "walk"},
     # Owner 12-29: luxury slides/sandals. "Arizona" and the Hermes models name no garment.
-    "sandal": {"slide", "izmir", "chypre", "arizona"},
+    "sandal": {"slide", "slider", "sandle", "sandel", "sandale", "izmir", "chypre", "arizona", "zurich"},
     "sweater": {"jumper", "cardigan", "crewneck", "crew", "pullover", "turtleneck"},
     "quarter": {"half", "qtr", "qzip"},
 }
@@ -6069,6 +6139,13 @@ class VintedFastLane:
             size_reason = _off_size_reason(listing, result.get("category"))
             if size_reason:
                 return f"tag size {tag_size}: {size_reason}"
+        if result.get("search_id") in _SANDAL_VALUES:
+            stamped = re.search(r"(?<![\d.])(39|4\d)(?:\.5)?(?![\d.])", str(tag_size or ""))
+            if stamped and stamped.group(1) not in {"45", "46"}:
+                return f"sandals: {stamped.group(0)} stamped on them"
+            worn = _sandal_photo_reason(result, *(result.get("vinted_strong_flaws_found") or []))
+            if worn:
+                return worn
         condition = result.get("vinted_strong_condition_grade")
         if condition not in {"nwt", "excellent", "good"} and not (
             # Owner 11-20: fair/poor passes (with a note) when every flaw is light.
@@ -6312,8 +6389,8 @@ class VintedFastLane:
         brand, floor = _vinted_brand_and_floor(result)
         if (category not in VINTED_APPAREL_CATEGORIES and not _gamecocks_polo_now(result)) or category in {
             "neckwear", "leather-goods",
-        } or _lane_kind(result.get("search_id")):
-            return False
+        } or _lane_kind(result.get("search_id")) or result.get("search_id") in _SANDAL_VALUES:
+            return False  # sandals: rubber, worn or fake is only told from the photos
         price = engine._sane_ai_price(result.get("item_price"))
         listing = result.get("listing") or {}
         title = str(listing.get("title") or "")
@@ -7282,9 +7359,10 @@ class VintedFastLane:
             if search.get("id") in _WATCH_TITLE_SEARCHES and not (
                     _LOOKS_LIKE_WATCH.search(title) or _MAKER_WATCH_WORDS.search(title)):
                 continue
-            # The "hermes sandals" feed also returns ties; a plain Arizona is no 1774.
-            if search.get("id") in _SANDAL_VALUES and (
-                    "1774" if "1774" in search["id"] else "sandal") not in title_words:
+            # A bare brand tag is not a sandal, and a plain Arizona is no 1774.
+            sandals = search.get("id") in _SANDAL_VALUES
+            if sandals and (("1774" if "1774" in search["id"] else "sandal") not in title_words
+                            or _NOT_A_SANDAL.search(title)):
                 continue
             positive, excluded = marketplaces.split_query_exclusions(search.get("query", ""))
             query_words = _words(positive)
@@ -7316,6 +7394,8 @@ class VintedFastLane:
             if not engine.is_relevant_marketplace_listing(listing, search.get("query", "")):
                 continue
             score = len(title_words & set(query_words))
+            if sandals and _LITERAL_SANDAL.search(title):
+                score += 2  # "Summer Walk sandals" is a sandal, not the loafer
             if score > best_score:
                 best, best_score = search, score
         return best
@@ -7489,7 +7569,8 @@ class VintedFastLane:
         if category in VINTED_APPAREL_CATEGORIES:
             _vinted_brand_and_floor(result)
             reason = _off_profile_reason(listing.get("title")) or _menswear_shape_reason(
-                listing, result.get("vinted_brand_key"), category, wanted_shoes=_wanted_shoes(target, category))
+                listing, result.get("vinted_brand_key"), category, wanted_shoes=_wanted_shoes(target, category)
+            ) or _sandal_junk_reason(target, listing)
         if category == "watches":
             reason = not _watch_offer_possible(target.get("id"), listing) and _watch_steal_reason(
                 target.get("id"), result.get("vinted_expected_paid"), listing.get("title"))
@@ -8258,7 +8339,7 @@ class VintedFastLane:
             shape = _menswear_shape_reason(
                 listing, result.get("vinted_brand_key"), category,
                 wanted_shoes=_wanted_shoes(search, category),
-            )
+            ) or _sandal_junk_reason(search, listing)
             if shape:
                 self._finish(conn, result, item_id, fingerprint, total_price, shape)
                 return
@@ -8478,7 +8559,7 @@ class VintedFastLane:
         ) or _ai_lone_tailoring_reason(
             ai_result.get("summary"), category, listing, result.get("vinted_brand_key"),
             coat_lane=_lane_kind(result.get("search_id")) == "overcoat",
-        )
+        ) or _sandal_photo_reason(result, ai_result.get("summary"), ai_result.get("damage_desc"))
         if ai_reject:
             self._finish(
                 conn, result, item_id, fingerprint, total_price, ai_reject

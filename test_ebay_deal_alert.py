@@ -204,7 +204,7 @@ class RuntimeSearchFocus(unittest.TestCase):
 
     def test_shipped_focus_selects_11_real_enabled_car_searches(self):
         config, enabled = self._shipped_enabled_searches()
-        self.assertEqual(len(enabled), 209)  # 12-25: +6 Vinted watch searches; owner 12-02: 11 car-* searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+        self.assertEqual(len(enabled), 217)  # 12-29: +8 Vinted sandals; 12-25: +6 Vinted watch searches; owner 12-02: 11 car-* searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
         self.assertEqual(config["FOCUS_SEARCH_IDS"], self.EXPECTED_IDS)
         enabled_by_id = {search["id"]: search for search in enabled}
         self.assertEqual(
@@ -4054,6 +4054,9 @@ class SizeMatching(unittest.TestCase):
         for search in m.SAVED_SEARCHES:
             query = search["query"].lower()
             if search.get("category_id") != "53120":
+                continue
+            if search["id"].endswith("-sandals"):  # owner 12-29: US 12 / EU 45, Italian 46
+                self.assertEqual(search.get("size_equivalents")[:3], ["11", "45", "45.5"], query)
                 continue
             if search["id"].startswith("vinted-"):
                 # Vinted US 12-13 searches (10-28): every maker, since the

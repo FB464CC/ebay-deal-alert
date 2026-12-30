@@ -1540,7 +1540,7 @@
       "category": "golf"
     },
     {
-      "query": "hermes sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "hermes sandal -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1548,8 +1548,7 @@
       "size_equivalents": [
         "11",
         "45",
-        "45.5",
-        "46"
+        "45.5"
       ],
       "max_price": 180,
       "enabled": true,
@@ -1565,7 +1564,7 @@
       "category": "footwear"
     },
     {
-      "query": "loro piana sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "loro piana sandal -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1589,7 +1588,7 @@
       "category": "footwear"
     },
     {
-      "query": "brunello cucinelli sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "brunello cucinelli sandal -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1613,7 +1612,7 @@
       "category": "footwear"
     },
     {
-      "query": "zegna sandal -\"z zegna\" -\"zegna sport\" -zzegna -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "zegna sandal -\"z zegna\" -\"zegna sport\" -zzegna -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1637,7 +1636,7 @@
       "category": "footwear"
     },
     {
-      "query": "santoni sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "santoni sandal -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1661,7 +1660,7 @@
       "category": "footwear"
     },
     {
-      "query": "tod sandal -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "tod sandal -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1685,7 +1684,7 @@
       "category": "footwear"
     },
     {
-      "query": "birkenstock 1774 -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "birkenstock 1774 -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1693,12 +1692,12 @@
       "size_equivalents": [
         "11",
         "45",
-        "45.5",
-        "46"
+        "45.5"
       ],
       "max_price": 110,
       "enabled": true,
       "steal_only": true,
+      "strict_seller": true,
       "profile": "fast",
       "platforms": [
         "vinted"
@@ -1709,7 +1708,7 @@
       "category": "footwear"
     },
     {
-      "query": "birkenstock sandal -1774 -birkibuc -\"birko-flor\" -\"birko flor\" -birkoflor -essentials -rubber -pool -eva -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -wide -narrow -women -womens -womans -ladies -girls -kids",
+      "query": "birkenstock sandal -1774 -birkibuc -\"birko-flor\" -\"birko flor\" -birkoflor -essentials -\"flip flop\" -\"flip flops\" -EEE -3E -EE -2E -\"extra wide\" -4E -EW -women -womens -womans -ladies -girls -kids",
       "size": [
         "12",
         "12.5"
@@ -1717,8 +1716,7 @@
       "size_equivalents": [
         "11",
         "45",
-        "45.5",
-        "46"
+        "45.5"
       ],
       "max_price": 65,
       "enabled": true,
@@ -5513,7 +5511,7 @@
   "VINTED_FAST_POLL_SECONDS": 1.0,
   "VINTED_BRAND_FEED_IDS": [174480, 203598, 219848, 103740, 414476, 360098, 469314, 238464, 454955, 154396, 4559, 2847834,
     46805, 330900, 73026, 193556, 639289, 4785, 65598, 38365, 183868, 249482,
-    98254, 330036, 193996, 1371636, 189804],
+    98254, 330036, 193996, 1371636, 189804, 54047, 4507],
   "VINTED_BRAND_FEED_MAX_PRICE": 250,
   "VINTED_PRESCREEN_MAX_PER_RUN": 0,
   "VINTED_BRAND_SLOTS_PER_TEXT": 1,
@@ -5562,10 +5560,7 @@
     {"query": "common projects", "max_price": 100, "background": true, "category": "backup"},
     {"query": "barbour", "max_price": 90, "background": true, "category": "backup"},
     {"query": "hermes tie", "max_price": 40},
-    {"query": "hermes sandals", "max_price": 180, "background": true, "category": "backup"},
     {"query": "birkenstock arizona", "max_price": 110, "background": true, "category": "backup"},
-    {"query": "santoni sandals", "max_price": 90, "background": true, "category": "backup"},
-    {"query": "tods sandals", "max_price": 60, "background": true, "category": "backup"},
     {"query": "alden", "max_price": 200, "background": true, "category": "backup"},
     {"query": "allen edmonds", "max_price": 120, "background": true, "category": "backup"},
     {"query": "briefcase", "max_price": null, "slots": 5},

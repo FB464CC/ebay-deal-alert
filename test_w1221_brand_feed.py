@@ -21,7 +21,7 @@ def _row(tag, title, price=60, size="12 · Very good"):
 def test_one_search_covers_every_brand():
     feeds = {f["id"]: f for kind, f in fast.build_feed_schedule() if kind == "brands"}
     ids = feeds["feed-brands"]["brand_ids"]
-    assert len(ids) == len(set(ids)) == 27
+    assert len(ids) == len(set(ids)) == 29
     assert NEW_TAGS <= fast.VINTED_BRAND_FEED_TAGS  # or the bot calls the filter broken
     assert len(feeds["feed-shelf"]["brand_ids"]) == 7  # sweaters only, unchanged
 
@@ -57,7 +57,7 @@ def test_covered_word_searches_share_one_turn_and_coats_and_bags_take_the_rest()
     schedule = fast.build_feed_schedule(text_feeds=lane_feeds)
     texts = [f["query"] for kind, f in schedule if kind == "text"]
     turns = {q: texts.count(q) for q in texts}
-    shared = {"barbour", "allen edmonds", "alden", "common projects", "tissot"} | ({"breville"} & set(turns))
+    shared = {"barbour", "allen edmonds", "alden", "common projects", "tissot", "birkenstock arizona"} | ({"breville"} & set(turns))
     assert {turns[q] for q in shared} == {1}
     cycles = turns["peter millar"]
     assert cycles == len(shared)

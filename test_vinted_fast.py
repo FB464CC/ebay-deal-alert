@@ -598,7 +598,7 @@ def test_new_vinted_searches_load_with_required_scope_sizes_and_negatives():
     # Owner (11-03): tops M-XL.
     assert searches["vinted-peter-millar-crown-crafted"]["size"] == ["M", "L", "XL"]
     assert searches["vinted-peter-millar-polo"]["size"] == ["M", "L"]
-    assert len(fast.enabled_vinted_searches()) == 101  # 12-25: +6 watch searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
+    assert len(fast.enabled_vinted_searches()) == 109  # 12-29: +8 sandals; 12-25: +6 watch searches; owner 12-03: T3 gift watch off (bought); owner 11-24/25: sneakers, Barbour, steal-only dress shoes, Hermes tie
     # Audit 11-23: Brooks Brothers suit resale is capped at $90 under a $150 floor.
     assert searches["vinted-brooks-brothers"]["enabled"] is False
 
@@ -659,6 +659,10 @@ def test_fragrance_searches_and_feeds_load_with_price_floors():
 
 def test_vinted_menswear_caps_are_negotiation_adjusted_list_price_caps():
     expected_caps = {
+        "vinted-hermes-sandals": 180, "vinted-loro-piana-sandals": 170,  # 12-29
+        "vinted-brunello-cucinelli-sandals": 80, "vinted-zegna-sandals": 90,
+        "vinted-santoni-sandals": 90, "vinted-tods-sandals": 60,
+        "vinted-birkenstock-1774-sandals": 110, "vinted-birkenstock-sandals": 65,
         "vinted-peter-millar-polo": 30,
         "vinted-peter-millar-quarter-zip": 45,
         "vinted-peter-millar-cashmere-quarter-zip": 90,
